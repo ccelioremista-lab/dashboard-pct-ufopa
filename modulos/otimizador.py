@@ -379,7 +379,11 @@ def otimizar_oferta_ortools(
             # Priorização reforçada da 206B-NSA (55 lug.) para turmas (ou unificadas) com > 40 vagas
             if s_nome not in LAB_ROOMS and cap > 0:
                 if total_vagas > cap:
-                    peso_lotacao = 140 if priorizar_206b_grandes else 30
+                    peso_lotacao = (
+                        (320 if total_vagas <= 55 else 140 + (total_vagas - cap) * 2)
+                        if priorizar_206b_grandes
+                        else 30
+                    )
                     penalidades.append(s_vars[gid][i] * peso_lotacao)
                 elif priorizar_206b_grandes and s_nome == "206B-NSA" and total_vagas <= 40:
                     penalidades.append(s_vars[gid][i] * 20)
