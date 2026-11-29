@@ -542,8 +542,11 @@ def otimizar_oferta_ortools(
     model.Minimize(sum(penalidades))
 
     solver = cp_model.CpSolver()
-    solver.parameters.max_time_in_seconds = float(tempo_limite_seg)
+    solver.parameters.random_seed = 42
     solver.parameters.num_search_workers = 8
+    solver.parameters.interleave_search = True
+    solver.parameters.max_deterministic_time = float(tempo_limite_seg)
+    solver.parameters.max_time_in_seconds = max(30.0, float(tempo_limite_seg) * 3.0)
     status = solver.Solve(model)
     status_nome = solver.StatusName(status)
 
