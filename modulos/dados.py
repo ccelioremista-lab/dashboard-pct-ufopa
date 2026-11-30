@@ -1248,6 +1248,7 @@ def carregar_base(
         return df_of, df_cred, "Base padrão embutida (2027.2 • Pares SIGAA)"
 
     for nome_impar in (
+        "HORARIOS 2027.1.xlsx",
         "Sistema_Oferta_Credenciamento_PCT_2027_1-v6.xlsx",
         "Sistema_Oferta_Credenciamento_PCT_2027_1-v5.xlsx",
         "Sistema_Oferta_Credenciamento_PCT_2027_1-v4.xlsx",
