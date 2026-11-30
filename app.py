@@ -31,6 +31,7 @@ from modulos.visualizacoes import (
     calcular_resumo_ocupacao_espacos,
     construir_grade_semanal_sala,
     estilizar_grade_sala,
+    renderizar_grade_html_sala,
     grafico_encargo_docente,
     grafico_ocupacao_salas,
 )
@@ -45,82 +46,15 @@ st.set_page_config(
     initial_sidebar_state="expanded",
 )
 
-st.markdown(
-    """
-    <style>
-        .kpi-card {
-            background-color: #F8FAFC;
-            border-left: 5px solid #1B365D;
-            padding: 14px 16px;
-            border-radius: 8px;
-            box-shadow: 0 1px 3px rgba(15, 23, 42, 0.08);
-            margin-bottom: 8px;
-            min-height: 118px;
-            display: flex;
-            flex-direction: column;
-            justify-content: space-between;
-        }
-        .kpi-green {
-            background-color: #F0FDF4;
-            border-left-color: #15803D;
-        }
-        .kpi-amber {
-            background-color: #FFFBEB;
-            border-left-color: #B45309;
-        }
-        .kpi-red {
-            background-color: #FEF2F2;
-            border-left-color: #B91C1C;
-        }
-        .kpi-label {
-            font-size: 0.74rem;
-            font-weight: 700;
-            color: #475569;
-            text-transform: uppercase;
-            letter-spacing: 0.03em;
-        }
-        .kpi-value {
-            font-size: 1.70rem;
-            font-weight: 800;
-            color: #0F172A;
-            margin-top: 2px;
-            line-height: 1.15;
-        }
-        .kpi-sub {
-            font-size: 0.77rem;
-            color: #64748B;
-            margin-top: 4px;
-        }
-        .room-box {
-            background-color: #F8FAFC;
-            border: 1px solid #CBD5E1;
-            border-top: 4px solid #1B365D;
-            border-radius: 8px;
-            padding: 10px 12px;
-            margin-bottom: 10px;
-        }
-        .room-box-free {
-            border-top-color: #0F766E;
-            background-color: #F0FDFA;
-        }
-        .room-box-alert {
-            border-top-color: #B91C1C;
-            background-color: #FEF2F2;
-        }
-        .room-title {
-            font-weight: 800;
-            font-size: 0.95rem;
-            color: #0F172A;
-        }
-        .room-meta {
-            font-size: 0.78rem;
-            color: #475569;
-            margin-top: 2px;
-        }
-    </style>
-    """,
-    unsafe_allow_html=True,
+from modulos.estilo import (
+    injetar_css_institucional,
+    render_hero_header,
+    render_kpi,
+    render_sidebar_brand,
+    render_sidebar_file_badge,
 )
+
+injetar_css_institucional()
 
 
 def _obter_segredo(chave: str, padrao: str = "") -> str:
@@ -135,7 +69,7 @@ def _obter_segredo(chave: str, padrao: str = "") -> str:
 
 def _verificar_acesso_opcional():
     """
-    Se SENHA_ACESSO estiver configurada em st.secrets (nuvem), exibe tela de login discreta.
+    Se SENHA_ACESSO estiver configurada em st.secrets (nuvem), exibe tela de login em card centralizado.
     No uso local (sem SENHA_ACESSO definida), libera o dashboard imediatamente.
     """
     senha_config = _obter_segredo("SENHA_ACESSO", "")
@@ -144,59 +78,59 @@ def _verificar_acesso_opcional():
     if st.session_state.get("autenticado_pct", False):
         return
 
-    st.title("🔐 Acesso Restrito — Coordenação PC&T / UFOPA")
-    st.caption("Dashboard de Oferta Semestral, Encargo Docente (PIT) e Otimização de Salas.")
-    with st.form("form_login_pct", clear_on_submit=False):
-        senha_digitada = st.text_input("Senha institucional de acesso:", type="password")
-        entrar = st.form_submit_button("Entrar no Dashboard", type="primary")
-        if entrar:
-            if senha_digitada == senha_config:
-                st.session_state["autenticado_pct"] = True
-                st.rerun()
-            else:
-                st.error("Senha incorreta. Solicite a senha vigente à Coordenação do PC&T.")
+    st.write("")
+    st.write("")
+    _, col_centro, _ = st.columns([1, 1.35, 1])
+    with col_centro:
+        with st.container(border=True):
+            st.markdown(
+                """
+                <div class="login-hero">
+                    <div class="login-hero-title">Acesso Restrito — PC&amp;T / UFOPA</div>
+                    <div class="login-hero-sub">Gestão de Oferta Semestral, Encargo Docente (PIT) e Otimização de Salas</div>
+                </div>
+                """,
+                unsafe_allow_html=True,
+            )
+            with st.form("form_login_pct", clear_on_submit=False):
+                senha_digitada = st.text_input("Senha institucional de acesso", type="password")
+                entrar = st.form_submit_button("Entrar no Dashboard", type="primary", width="stretch")
+                if entrar:
+                    if senha_digitada == senha_config:
+                        st.session_state["autenticado_pct"] = True
+                        st.rerun()
+                    else:
+                        st.error("Senha incorreta. Solicite a senha vigente à Coordenação do PC&T.")
     st.stop()
 
 
 _verificar_acesso_opcional()
 
 
-def render_kpi(col, titulo: str, valor, subtitulo: str = "", variante: str = ""):
-    classe = f"kpi-card {variante}".strip()
-    col.markdown(
-        f"""
-        <div class="{classe}">
-            <div class="kpi-label">{titulo}</div>
-            <div class="kpi-value">{valor}</div>
-            <div class="kpi-sub">{subtitulo}</div>
-        </div>
-        """,
-        unsafe_allow_html=True,
-    )
-
-
 # ==============================================================================
 # 2. CARREGAMENTO COM SESSION_STATE (SIMULADOR + OTIMIZADOR)
 # ==============================================================================
 with st.sidebar:
-    st.header("⚙️ Painel de Controle")
+    render_sidebar_brand()
 
     semestre_opcao = st.radio(
-        "📅 Semestre Letivo (Modo Anual):",
+        "Semestre Letivo (Modo Anual)",
         [
-            "2027.1 (Ímpares: 1º, 3º, 5º, 7º, 9º)",
-            "2027.2 (Pares: 2º, 4º, 6º, 8º)",
+            "2027.1 — Ímpares (1º, 3º, 5º, 7º, 9º)",
+            "2027.2 — Pares (2º, 4º, 6º, 8º)",
         ],
         index=0,
         help="Alterna automaticamente entre as bases oficiais dos semestres ímpares e pares (4 matrizes SIGAA).",
     )
     semestre_cod = "2027.2" if "2027.2" in semestre_opcao else "2027.1"
 
-    arquivo_upload = st.file_uploader(
-        "Carregar outra planilha (.xlsx)",
-        type=["xlsx"],
-        help="Opcional: substitui temporariamente a planilha padrão da pasta dados/.",
-    )
+    with st.expander("📂 Trocar Planilha Base (.xlsx)", expanded=False):
+        arquivo_upload = st.file_uploader(
+            "Carregar outra planilha (.xlsx)",
+            type=["xlsx"],
+            label_visibility="collapsed",
+            help="Opcional: substitui temporariamente a planilha padrão da pasta dados/.",
+        )
 
     chave_fonte = (
         f"upload::{arquivo_upload.name}"
@@ -223,7 +157,7 @@ with st.sidebar:
     df_cred = st.session_state["df_cred_ativa"]
     origem = st.session_state["origem_ativa"]
 
-    st.caption(f"📂 **Origem:** {origem}")
+    render_sidebar_file_badge(origem)
     if st.session_state.get("otimizacao_aplicada") or st.session_state.get("total_edicoes_manuais", 0) > 0:
         tag_estado = (
             "🤖 Solução OR-Tools aplicada em memória."
@@ -244,29 +178,26 @@ with st.sidebar:
             st.session_state.pop("excel_ieg_pronto", None)
             st.rerun()
 
-    st.divider()
-    st.subheader("📐 Parâmetros Regimentais")
-    col_p1, col_p2 = st.columns(2)
-    piso_ch = col_p1.number_input("Piso (h)", min_value=60, max_value=180, value=120, step=15)
-    teto_ch = col_p2.number_input("Teto (h)", min_value=180, max_value=360, value=240, step=15)
+    with st.expander("🔎 Filtros da Oferta", expanded=False):
+        cursos_disponiveis = sorted(df_oferta["Curso"].dropna().unique().tolist())
+        cursos_sel = st.multiselect("Curso", cursos_disponiveis, default=cursos_disponiveis)
 
-    st.divider()
-    st.subheader("🔎 Filtros da Oferta")
+        periodos_disponiveis = sorted(df_oferta["Período"].dropna().astype(str).unique().tolist())
+        periodos_sel = st.multiselect("Período", periodos_disponiveis, default=periodos_disponiveis)
 
-    cursos_disponiveis = sorted(df_oferta["Curso"].dropna().unique().tolist())
-    cursos_sel = st.multiselect("Curso", cursos_disponiveis, default=cursos_disponiveis)
+        gestoes_disponiveis = sorted(df_oferta["Gestão_Sala"].dropna().unique().tolist())
+        gestoes_sel = st.multiselect("Gestão do Espaço", gestoes_disponiveis, default=gestoes_disponiveis)
 
-    periodos_disponiveis = sorted(df_oferta["Período"].dropna().astype(str).unique().tolist())
-    periodos_sel = st.multiselect("Período", periodos_disponiveis, default=periodos_disponiveis)
+        docentes_disponiveis = ["Todos"] + sorted(df_oferta["Docente_Alocado"].dropna().unique().tolist())
+        docente_sel = st.selectbox("Filtrar por Docente", docentes_disponiveis)
 
-    gestoes_disponiveis = sorted(df_oferta["Gestão_Sala"].dropna().unique().tolist())
-    gestoes_sel = st.multiselect("Gestão do Espaço", gestoes_disponiveis, default=gestoes_disponiveis)
+        apenas_pendencias = st.toggle("Apenas pendências (Sem Docente/Sala)", value=False)
+        busca_texto = st.text_input("Buscar disciplina ou código SIGAA", placeholder="Ex.: Cálculo, PCT300...")
 
-    docentes_disponiveis = ["Todos"] + sorted(df_oferta["Docente_Alocado"].dropna().unique().tolist())
-    docente_sel = st.selectbox("Filtrar por Docente", docentes_disponiveis)
-
-    apenas_pendencias = st.toggle("Mostrar apenas pendências (Sem Docente ou Sem Sala)", value=False)
-    busca_texto = st.text_input("Buscar disciplina ou código SIGAA", placeholder="Ex.: Cálculo, PCT300...")
+    with st.expander("📐 Parâmetros Regimentais (PIT)", expanded=False):
+        col_p1, col_p2 = st.columns(2)
+        piso_ch = col_p1.number_input("Piso (h)", min_value=60, max_value=180, value=120, step=15)
+        teto_ch = col_p2.number_input("Teto (h)", min_value=180, max_value=360, value=240, step=15)
 
 
 # ==============================================================================
@@ -313,10 +244,21 @@ df_pit = construir_auditoria_docentes_pit(df_oferta, df_encargo, piso_ch=piso_ch
 # ==============================================================================
 # 4. CABEÇALHO EXECUTIVO E CARTÕES DE KPIs
 # ==============================================================================
-st.title("🎓 Dashboard de Oferta e Credenciamento — PC&T / UFOPA")
-st.caption(
-    f"v7.1 (Modo Anual & Cloud • {semestre_cod}) • Matrizes SIGAA + Malha Fina IR + Otimizador OR-Tools + Auditoria PIT + Exportador IEG | "
-    f"Faixa regimental: {piso_ch}h a {teto_ch}h"
+if st.session_state.get("otimizacao_aplicada"):
+    modo_label = "Grade Otimizada (OR-Tools)"
+elif st.session_state.get("total_edicoes_manuais", 0) > 0:
+    modo_label = f"Simulação ({st.session_state['total_edicoes_manuais']} edição)"
+else:
+    modo_label = "Planilha Original"
+
+render_hero_header(
+    semestre_cod=semestre_cod,
+    piso_ch=int(piso_ch),
+    teto_ch=int(teto_ch),
+    erros=int(resumo_ir["erros"]),
+    avisos=int(resumo_ir["avisos"]),
+    modo_label=modo_label,
+    modo_otimizado=bool(st.session_state.get("otimizacao_aplicada")),
 )
 
 total_turmas = len(df_filtrado)
@@ -333,34 +275,32 @@ render_kpi(
 )
 render_kpi(
     k2,
-    "🔴 Erros Impeditivos (IR)",
+    "Erros Impeditivos (IR)",
     resumo_ir["erros"],
-    f"Choques: {resumo_ir['choques_turma']} turma | {resumo_ir['choques_docente']} doc | {resumo_ir['choques_sala']} sala",
+    f"Choques: {resumo_ir['choques_turma']} turma • {resumo_ir['choques_docente']} doc • {resumo_ir['choques_sala']} sala",
     variante="kpi-green" if resumo_ir["erros"] == 0 else "kpi-red",
 )
 render_kpi(
     k3,
-    "🟡 Avisos de Atenção",
+    "Avisos de Atenção",
     resumo_ir["avisos"],
-    "Lotação, Colab Seg/Sex, Labs, Piso CH",
+    "Lotação, Colab Seg/Sex, Labs e Piso CH",
     variante="kpi-green" if resumo_ir["avisos"] == 0 else "kpi-amber",
 )
 render_kpi(
     k4,
     "Sem Docente / Sem Sala",
     f"{resumo_ir['sem_docente']} / {resumo_ir['sem_sala']}",
-    "CONCURSO-A definir | Sala A DEFINIR",
+    "CONCURSO-A definir • Sala A DEFINIR",
     variante="kpi-green" if (resumo_ir["sem_docente"] == 0 and resumo_ir["sem_sala"] == 0) else "kpi-red",
 )
 render_kpi(
     k5,
     "Salas Externas / Choques",
     f"{salas_ext} / {choques_salas_total}",
-    "105A-110B | slots sobrepostos",
+    "105A–110B • slots sobrepostos",
     variante="kpi-green" if (salas_ext == 0 and choques_salas_total == 0) else "kpi-amber",
 )
-
-st.write("")
 
 
 # ==============================================================================
@@ -376,31 +316,32 @@ st.write("")
     aba_ia,
     aba_consulta,
 ) = st.tabs([
-    f"🧾 Verificador IR ({resumo_ir['erros']}🔴 / {resumo_ir['avisos']}🟡)",
-    "🤖 Otimizador (OR-Tools)",
+    f"🛡️ Malha Fina ({resumo_ir['erros']}•{resumo_ir['avisos']})",
+    "⚙️ Otimizador",
     "✏️ Simulador",
     "📊 Encargo & PIT",
-    "🏫 5 Salas PC&T",
-    "📥 Exportar IEG (.xlsx)",
+    "🏫 Salas PC&T",
+    "📥 Exportar IEG",
     "💬 Agente IA",
-    "📋 Oferta & Credenciamento",
+    "📋 Base & PPC",
 ])
 
 # ------------------------------------------------------------------------------
 # ABA 1: VERIFICADOR ESTILO "MALHA FINA DO IMPOSTO DE RENDA"
 # ------------------------------------------------------------------------------
 with aba_ir:
-    st.subheader("Malha Fina da Oferta — Diagnóstico Automático de Pendências")
-    st.caption(
-        "🔴 Erros Impeditivos bloqueiam o lançamento limpo no SIGAA; "
-        "🟡 Avisos pedem conferência da Coordenação."
-    )
+    with st.container(border=True):
+        st.subheader("Malha Fina da Oferta — Diagnóstico Automático de Pendências")
+        st.caption(
+            "🔴 Erros Impeditivos bloqueiam o lançamento limpo no SIGAA; "
+            "🟡 Avisos pedem conferência da Coordenação."
+        )
 
-    col_ir1, col_ir2, col_ir3 = st.columns([1.4, 1.4, 1.2])
-    filtro_sev = col_ir1.radio("Severidade:", ["Todos", SEVERIDADE_ERRO, SEVERIDADE_AVISO], horizontal=True)
-    eixos_disp = ["Todos"] + sorted(df_pendencias["Eixo"].unique().tolist()) if not df_pendencias.empty else ["Todos"]
-    filtro_eixo = col_ir2.selectbox("Filtrar por Eixo / Categoria:", eixos_disp)
-    busca_ir = col_ir3.text_input("Buscar na Malha Fina:", placeholder="Ex.: 206B, Gilson, IR-04...")
+        col_ir1, col_ir2, col_ir3 = st.columns([1.4, 1.4, 1.2])
+        filtro_sev = col_ir1.radio("Severidade:", ["Todos", SEVERIDADE_ERRO, SEVERIDADE_AVISO], horizontal=True)
+        eixos_disp = ["Todos"] + sorted(df_pendencias["Eixo"].unique().tolist()) if not df_pendencias.empty else ["Todos"]
+        filtro_eixo = col_ir2.selectbox("Filtrar por Eixo / Categoria:", eixos_disp)
+        busca_ir = col_ir3.text_input("Buscar na Malha Fina:", placeholder="Ex.: 206B, Gilson, IR-04...")
 
     df_ir_view = df_pendencias.copy()
     if filtro_sev != "Todos":
@@ -415,22 +356,29 @@ with aba_ir:
             | df_ir_view["Descrição"].apply(lambda x: t_ir in norm(x))
         ]
 
-    if df_ir_view.empty:
-        st.success("✅ Nenhuma pendência encontrada para este filtro!")
-    else:
-        st.dataframe(
-            estilizar_malha_fina(df_ir_view),
-            width="stretch",
-            hide_index=True,
-            column_config={"Código_Regra": "Regra", "Ação_Recomendada": "Ação Recomendada"},
-        )
-        csv_ir = df_ir_view.to_csv(index=False, sep=";", encoding="utf-8-sig").encode("utf-8-sig")
-        st.download_button(
-            "⬇️ Exportar Relatório da Malha Fina (.csv)",
-            data=csv_ir,
-            file_name="malha_fina_ir_pct.csv",
-            mime="text/csv",
-        )
+    with st.container(border=True):
+        if df_ir_view.empty:
+            st.success("✅ Nenhuma pendência encontrada para este filtro!")
+        else:
+            col_top_ir1, col_top_ir2 = st.columns([2.4, 1.0])
+            col_top_ir1.markdown(
+                f"**Exibindo {len(df_ir_view)} de {len(df_pendencias)} ocorrência(s)** "
+                f"({resumo_ir['erros']} erro(s) • {resumo_ir['avisos']} aviso(s))"
+            )
+            csv_ir = df_ir_view.to_csv(index=False, sep=";", encoding="utf-8-sig").encode("utf-8-sig")
+            col_top_ir2.download_button(
+                "⬇️ Exportar CSV da Malha Fina",
+                data=csv_ir,
+                file_name=f"malha_fina_ir_{semestre_cod.replace('.', '_')}.csv",
+                mime="text/csv",
+                width="stretch",
+            )
+            st.dataframe(
+                estilizar_malha_fina(df_ir_view),
+                width="stretch",
+                hide_index=True,
+                column_config={"Código_Regra": "Regra", "Ação_Recomendada": "Ação Recomendada"},
+            )
 
     if not df_pendencias.empty:
         with st.expander("📊 Ver contagem de pendências agrupadas por regra"):
@@ -440,57 +388,69 @@ with aba_ir:
                 .rename(columns={"size": "Ocorrências", "Código_Regra": "Regra"})
                 .sort_values(by=["Severidade", "Ocorrências"], ascending=[True, False])
             )
-            st.dataframe(resumo_regras, width="stretch", hide_index=True)
+            max_oc = max(1, int(resumo_regras["Ocorrências"].max()))
+            st.dataframe(
+                resumo_regras,
+                width="stretch",
+                hide_index=True,
+                column_config={
+                    "Ocorrências": st.column_config.ProgressColumn(
+                        "Ocorrências", min_value=0, max_value=max_oc, format="%d"
+                    )
+                },
+            )
 
 # ------------------------------------------------------------------------------
 # ABA 2: OTIMIZADOR AUTOMÁTICO COM GOOGLE OR-TOOLS (CP-SAT)
 # ------------------------------------------------------------------------------
 with aba_otim:
-    st.subheader("Otimizador Matemático de Horários e Salas — Google OR-Tools (CP-SAT)")
-    st.caption(
-        "Resolve automaticamente choques de turma, docente e sala, alinha turmas unificadas, "
-        "preenche horários/salas pendentes e prioriza as 5 salas próprias do PC&T (preservando ao máximo a grade original)."
-    )
+    with st.container(border=True):
+        st.subheader("Otimizador Matemático de Horários e Salas — Google OR-Tools (CP-SAT)")
+        st.caption(
+            "Execução determinística (semente fixa): resolve choques de turma, docente e sala, alinha turmas unificadas, "
+            "preenche pendências e prioriza as 5 salas próprias do PC&T preservando ao máximo a grade original."
+        )
 
-    col_o1, col_o2, col_o3 = st.columns([1.25, 1.35, 1.0])
-    opt_docentes = col_o1.checkbox(
-        "Alocar automaticamente docentes habilitados (CONCURSO / A definir)",
-        value=True,
-    )
-    opt_forcar_ter_qui = col_o2.checkbox(
-        "Forçar Terça–Quinta para colaboradores externos (mover aulas de Seg/Sex)",
-        value=True,
-        help="Remaneja aulas de colaboradores externos que caem em segunda ou sexta-feira para zerar avisos IR-11.",
-    )
-    opt_tempo = col_o3.slider("Tempo máximo do solver (s)", min_value=3, max_value=20, value=10)
+        col_o1, col_o2, col_o3 = st.columns([1.25, 1.35, 1.0])
+        opt_docentes = col_o1.checkbox(
+            "Alocar automaticamente docentes habilitados (CONCURSO / A definir)",
+            value=True,
+        )
+        opt_forcar_ter_qui = col_o2.checkbox(
+            "Forçar Terça–Quinta para colaboradores externos (mover aulas de Seg/Sex)",
+            value=True,
+            help="Remaneja aulas de colaboradores externos que caem em segunda ou sexta-feira para zerar avisos IR-11.",
+        )
+        opt_tempo = col_o3.slider("Tempo determinístico (s)", min_value=3, max_value=20, value=10)
 
-    col_o4, col_o5 = st.columns([1.25, 2.35])
-    opt_priorizar_206b = col_o4.checkbox(
-        "Priorizar sala 206B-NSA (55 lug.) para turmas de 50 vagas",
-        value=True,
-        help="Reserva a sala 206B-NSA preferencialmente para turmas com mais de 40 vagas (reduz avisos IR-10).",
-    )
-    opt_norm_cond = col_o5.checkbox(
-        "Normalizar horários condensados divergentes da CH oficial (IR-07)",
-        value=False,
-        help="Quando marcado, ajusta também turmas condensadas (ex.: EMEC0028, EMEC0043, PCT30010) ao número exato de blocos da CH.",
-    )
+        col_o4, col_o5 = st.columns([1.25, 2.35])
+        opt_priorizar_206b = col_o4.checkbox(
+            "Priorizar sala 206B-NSA (55 lug.) para turmas de 50 vagas",
+            value=True,
+            help="Reserva a sala 206B-NSA preferencialmente para turmas com mais de 40 vagas (reduz avisos IR-10).",
+        )
+        opt_norm_cond = col_o5.checkbox(
+            "Normalizar horários condensados divergentes da CH oficial (IR-07)",
+            value=False,
+            help="Quando marcado, ajusta também turmas condensadas (ex.: EMEC0028, EMEC0043, PCT30010) ao número exato de blocos da CH.",
+        )
 
-    if st.button("🚀 Otimizar Grade Agora (OR-Tools CP-SAT)", type="primary"):
-        with st.spinner(f"Executando otimização matemática CP-SAT nas {len(df_oferta)} turmas..."):
-            resultado = otimizar_oferta_ortools(
-                df_oferta,
-                df_cred,
-                piso_ch=piso_ch,
-                teto_ch=teto_ch,
-                alocar_docentes_pendentes=opt_docentes,
-                evitar_seg_sex_colab=True,
-                forcar_ter_qui_colab=opt_forcar_ter_qui,
-                priorizar_206b_grandes=opt_priorizar_206b,
-                normalizar_horarios_condensados=opt_norm_cond,
-                tempo_limite_seg=float(opt_tempo),
-            )
-            st.session_state["ultimo_resultado_otim"] = resultado
+        st.write("")
+        if st.button("🚀 Otimizar Grade Agora (OR-Tools CP-SAT)", type="primary"):
+            with st.spinner(f"Executando otimização matemática CP-SAT nas {len(df_oferta)} turmas..."):
+                resultado = otimizar_oferta_ortools(
+                    df_oferta,
+                    df_cred,
+                    piso_ch=piso_ch,
+                    teto_ch=teto_ch,
+                    alocar_docentes_pendentes=opt_docentes,
+                    evitar_seg_sex_colab=True,
+                    forcar_ter_qui_colab=opt_forcar_ter_qui,
+                    priorizar_206b_grandes=opt_priorizar_206b,
+                    normalizar_horarios_condensados=opt_norm_cond,
+                    tempo_limite_seg=float(opt_tempo),
+                )
+                st.session_state["ultimo_resultado_otim"] = resultado
 
     if "ultimo_resultado_otim" in st.session_state:
         res = st.session_state["ultimo_resultado_otim"]
@@ -501,33 +461,75 @@ with aba_otim:
             r_dep = res["resumo_depois"]
             df_ot = res["df_otimizado"]
 
-            st.success(
-                f"✅ Otimização concluída em **{res['tempo_seg']}s** (`{res['status_solver']}`): "
-                f"**Erros Impeditivos reduzidos de {r_ant['erros']} → {r_dep['erros']}**!"
-            )
+            with st.container(border=True):
+                st.success(
+                    f"✅ Otimização concluída em **{res['tempo_seg']}s** (`{res['status_solver']}`): "
+                    f"**Erros Impeditivos reduzidos de {r_ant['erros']} → {r_dep['erros']}**."
+                )
 
-            m1, m2, m3, m4, m5 = st.columns(5)
-            m1.metric("Erros Impeditivos (IR)", r_dep["erros"], delta=r_dep["erros"] - r_ant["erros"], delta_color="inverse")
-            m2.metric("Avisos (IR)", r_dep["avisos"], delta=r_dep["avisos"] - r_ant["avisos"], delta_color="inverse")
-            m3.metric("Choques de Sala", r_dep["choques_sala"], delta=r_dep["choques_sala"] - r_ant["choques_sala"], delta_color="inverse")
-            m4.metric("Sem Sala (A DEFINIR)", r_dep["sem_sala"], delta=r_dep["sem_sala"] - r_ant["sem_sala"], delta_color="inverse")
-            salas_pct_ot = int(df_ot["Sala_Alocada"].isin(SALAS_PCT).sum())
-            salas_pct_ant = int(df_oferta["Sala_Alocada"].isin(SALAS_PCT).sum())
-            m5.metric("Turmas nas 5 Salas PC&T", salas_pct_ot, delta=salas_pct_ot - salas_pct_ant)
+                salas_pct_ot = int(df_ot["Sala_Alocada"].isin(SALAS_PCT).sum())
+                salas_pct_ant = int(df_oferta["Sala_Alocada"].isin(SALAS_PCT).sum())
+                d_err = r_dep["erros"] - r_ant["erros"]
+                d_av = r_dep["avisos"] - r_ant["avisos"]
+                d_chq = r_dep["choques_sala"] - r_ant["choques_sala"]
+                d_ss = r_dep["sem_sala"] - r_ant["sem_sala"]
+                d_pct = salas_pct_ot - salas_pct_ant
 
-            col_ap1, col_ap2 = st.columns([1.6, 2.4])
-            if col_ap1.button("✅ Aplicar Solução Otimizada em Todo o Dashboard", type="primary", width="stretch"):
-                st.session_state["df_oferta_ativa"] = df_ot
-                st.session_state["otimizacao_aplicada"] = True
-                st.rerun()
-            col_ap2.caption("Após aplicar, você ainda pode fazer ajustes finos no Simulador e baixar o Excel oficial do IEG.")
+                m1, m2, m3, m4, m5 = st.columns(5)
+                render_kpi(
+                    m1,
+                    "Erros Impeditivos",
+                    f"{r_ant['erros']} → {r_dep['erros']}",
+                    f"Variação: {d_err:+d} erro(s)",
+                    variante="kpi-green" if r_dep["erros"] == 0 else "kpi-red",
+                )
+                render_kpi(
+                    m2,
+                    "Avisos (IR)",
+                    f"{r_ant['avisos']} → {r_dep['avisos']}",
+                    f"Variação: {d_av:+d} aviso(s)",
+                    variante="kpi-green" if r_dep["avisos"] == 0 else "kpi-amber",
+                )
+                render_kpi(
+                    m3,
+                    "Choques de Sala",
+                    f"{r_ant['choques_sala']} → {r_dep['choques_sala']}",
+                    f"Variação: {d_chq:+d} choque(s)",
+                    variante="kpi-green" if r_dep["choques_sala"] == 0 else "kpi-red",
+                )
+                render_kpi(
+                    m4,
+                    "Sem Sala",
+                    f"{r_ant['sem_sala']} → {r_dep['sem_sala']}",
+                    f"Variação: {d_ss:+d} pendência(s)",
+                    variante="kpi-green" if r_dep["sem_sala"] == 0 else "kpi-red",
+                )
+                render_kpi(
+                    m5,
+                    "Nas 5 Salas PC&T",
+                    f"{salas_pct_ant} → {salas_pct_ot}",
+                    f"Variação: {d_pct:+d} turma(s)",
+                    variante="kpi-green" if d_pct >= 0 else "kpi-amber",
+                )
 
-            st.subheader(f"Registro de Alterações (Antes → Depois) — {len(res['df_log'])} turma(s)")
-            if res["df_log"].empty:
-                st.info("A grade atual já estava otimizada sem necessidade de ajustes.")
-            else:
-                st.dataframe(res["df_log"], width="stretch", hide_index=True)
+                st.write("")
+                col_ap1, col_ap2 = st.columns([1.6, 2.4])
+                if col_ap1.button("✅ Aplicar Solução Otimizada em Todo o Dashboard", type="primary", width="stretch"):
+                    st.session_state["df_oferta_ativa"] = df_ot
+                    st.session_state["otimizacao_aplicada"] = True
+                    st.session_state.pop("excel_ieg_pronto", None)
+                    st.rerun()
+                col_ap2.caption(
+                    "Após aplicar, todas as abas (Malha Fina, Encargo PIT, Salas PC&T e Exportador IEG) "
+                    "passam a refletir instantaneamente esta grade."
+                )
 
+            with st.container(border=True):
+                st.subheader(f"Registro de Alterações (Antes → Depois) — {len(res['df_log'])} turma(s)")
+                if res["df_log"].empty:
+                    st.info("A grade atual já estava otimizada sem necessidade de ajustes.")
+                else:
+                    st.dataframe(res["df_log"], width="stretch", hide_index=True)
 # ------------------------------------------------------------------------------
 # ABA 3: SIMULADOR INTERATIVO DE ALOCAÇÃO
 # ------------------------------------------------------------------------------
@@ -614,14 +616,15 @@ with aba_simulador:
 # ABA 4: GRÁFICO DE ENCARGO DOCENTE + AUDITORIA PIT / COLEGIADO
 # ------------------------------------------------------------------------------
 with aba_encargo:
-    st.subheader("Distribuição de Carga Horária Efetiva na Graduação")
-    col_e1, col_e2 = st.columns([2, 1])
-    exibir_apenas_efetivos = col_e1.radio(
-        "Escopo do gráfico:",
-        ["Somente 19 Efetivos PC&T", "Todos (Efetivos + 4 Colaboradores Externos)"],
-        horizontal=True,
-    ) == "Somente 19 Efetivos PC&T"
-    col_e2.info(f"ℹ️ **{len(unif_secundarias)} turma(s) unificada(s)** deduplicada(s) no cálculo efetivo.")
+    with st.container(border=True):
+        st.subheader("Distribuição de Carga Horária Efetiva na Graduação")
+        col_e1, col_e2 = st.columns([2, 1])
+        exibir_apenas_efetivos = col_e1.radio(
+            "Escopo do gráfico:",
+            ["Somente 19 Efetivos PC&T", "Todos (Efetivos + 4 Colaboradores Externos)"],
+            horizontal=True,
+        ) == "Somente 19 Efetivos PC&T"
+        col_e2.info(f"ℹ️ **{len(unif_secundarias)} turma(s) unificada(s)** deduplicada(s) no cálculo efetivo.")
 
     fig_enc = grafico_encargo_docente(
         df_encargo,
@@ -631,33 +634,38 @@ with aba_encargo:
     )
     st.plotly_chart(fig_enc, width="stretch")
 
-    st.divider()
-    st.subheader("📑 Auditoria Individual para PIT e Colegiado")
-    st.caption(
-        "Consolida CH efetiva (com deduplicação de unificadas), saldo até o teto e ocorrências em Seg/Sex "
-        "para conferência do Plano Individual de Trabalho (PIT) e deliberação em Colegiado."
-    )
-    doc_foco = st.selectbox(
-        "Inspecionar ficha individual de um docente (opcional):",
-        ["Todos os docentes"] + sorted(df_pit["Docente"].unique().tolist()),
-        key="foco_pit",
-    )
-    df_pit_view = df_pit.copy()
-    if exibir_apenas_efetivos and doc_foco == "Todos os docentes":
-        df_pit_view = df_pit_view[df_pit_view["Vínculo"] == "PC&T (Permanente)"]
-    if doc_foco != "Todos os docentes":
-        df_pit_view = df_pit_view[df_pit_view["Docente"] == doc_foco]
+    with st.container(border=True):
+        st.subheader("📑 Auditoria Individual para PIT e Colegiado")
+        st.caption(
+            "Consolida CH efetiva (com deduplicação de unificadas), saldo até o teto e ocorrências em Seg/Sex "
+            "para conferência do Plano Individual de Trabalho (PIT) e deliberação em Colegiado."
+        )
+        doc_foco = st.selectbox(
+            "Inspecionar ficha individual de um docente (opcional):",
+            ["Todos os docentes"] + sorted(df_pit["Docente"].unique().tolist()),
+            key="foco_pit",
+        )
+        df_pit_view = df_pit.copy()
+        if exibir_apenas_efetivos and doc_foco == "Todos os docentes":
+            df_pit_view = df_pit_view[df_pit_view["Vínculo"] == "PC&T (Permanente)"]
+        if doc_foco != "Todos os docentes":
+            df_pit_view = df_pit_view[df_pit_view["Docente"] == doc_foco]
 
-    st.dataframe(
-        df_pit_view,
-        width="stretch",
-        hide_index=True,
-        column_config={
-            "CH_Efetiva_PIT": st.column_config.NumberColumn("CH Efetiva (PIT)", format="%d h"),
-            "CH_Bruta_Turmas": st.column_config.NumberColumn("CH Bruta", format="%d h"),
-            "Saldo_Até_Teto": st.column_config.NumberColumn("Saldo p/ Teto", format="%d h"),
-        },
-    )
+        st.dataframe(
+            df_pit_view,
+            width="stretch",
+            hide_index=True,
+            column_config={
+                "CH_Efetiva_PIT": st.column_config.ProgressColumn(
+                    "CH Efetiva (PIT)",
+                    min_value=0,
+                    max_value=int(teto_ch),
+                    format="%d h",
+                ),
+                "CH_Bruta_Turmas": st.column_config.NumberColumn("CH Bruta", format="%d h"),
+                "Saldo_Até_Teto": st.column_config.NumberColumn("Saldo p/ Teto", format="%d h"),
+            },
+        )
 
 # ------------------------------------------------------------------------------
 # ABA 5: GRADE VISUAL DAS 5 SALAS DO PC&T
@@ -665,7 +673,7 @@ with aba_encargo:
 with aba_grade_salas:
     st.subheader("Mapa Visual Semanal — As 5 Salas Próprias do PC&T (NSA)")
 
-    # Cartões rápidos das 5 salas sob gestão direta do PC&T
+    # Cartões rápidos das 5 salas sob gestão direta do PC&T com barra de ocupação
     df_5_salas = df_ocupacao[df_ocupacao["Espaço / Sala"].isin(SALAS_PCT)].copy()
     cols_5 = st.columns(5)
     for idx_s, sala_id in enumerate(SALAS_PCT):
@@ -677,54 +685,78 @@ with aba_grade_salas:
         ocup_s = int(rs["Slots_Ocupados"])
         livres_s = int(rs["Livres_Diurno"])
         cap_s = int(rs["Capacidade"])
-        box_cls = "room-box room-box-alert" if choq_s > 0 else ("room-box room-box-free" if ocup_s == 0 else "room-box")
-        status_txt = f"🔴 {choq_s} choque(s)" if choq_s > 0 else ("🟢 100% livre (diurno)" if ocup_s == 0 else f"✅ {livres_s} livres (diurno)")
+        pct_s = float(rs["Ocupação_Diurna_%"])
+        excede_s = str(rs["Excede_Cap?"]) == "SIM"
+
+        if choq_s > 0:
+            box_cls, bar_color = "room-box room-box-alert", "#DC2626"
+            status_txt = f"🔴 {choq_s} choque(s)"
+        elif ocup_s == 0:
+            box_cls, bar_color = "room-box room-box-free", "#0F766E"
+            status_txt = "🟢 100% livre (diurno)"
+        elif excede_s:
+            box_cls, bar_color = "room-box", "#D97706"
+            status_txt = f"⚡ {livres_s} livres • lotação > {cap_s}"
+        else:
+            box_cls, bar_color = "room-box", "#1B365D"
+            status_txt = f"✅ {livres_s} livres (diurno)"
+
+        pct_largura = min(100.0, max(0.0, pct_s))
         cols_5[idx_s].markdown(
             f"""
             <div class="{box_cls}">
                 <div class="room-title">{sala_id} ({cap_s} lug.)</div>
-                <div class="room-meta">{int(rs['Turmas'])} turma(s) • {ocup_s} slots</div>
+                <div class="room-meta">{int(rs['Turmas'])} turma(s) • {ocup_s} slots ({pct_s:.0f}%)</div>
+                <div style="height:6px;background:#E2E8F0;border-radius:999px;margin:7px 0 6px 0;overflow:hidden;">
+                    <div style="height:100%;width:{pct_largura:.1f}%;background:{bar_color};border-radius:999px;"></div>
+                </div>
                 <div class="room-meta"><b>{status_txt}</b></div>
             </div>
             """,
             unsafe_allow_html=True,
         )
 
-    st.dataframe(
-        df_5_salas,
-        width="stretch",
-        hide_index=True,
-        column_config={
-            "Capacidade": st.column_config.NumberColumn("Capacidade", format="%d lug."),
-            "Slots_Ocupados": "Slots Ocupados",
-            "Livres_Diurno": "Janelas Livres (Diurno)",
-            "Ocupação_Diurna_%": st.column_config.ProgressColumn(
-                "Ocupação Diurna", min_value=0, max_value=100, format="%.1f%%"
-            ),
-            "Choques_Slot": "Choques (Slots)",
-            "Maior_Turma": "Maior Turma (Vagas)",
-        },
-    )
+    with st.container(border=True):
+        st.dataframe(
+            df_5_salas,
+            width="stretch",
+            hide_index=True,
+            column_config={
+                "Capacidade": st.column_config.NumberColumn("Capacidade", format="%d lug."),
+                "Slots_Ocupados": "Slots Ocupados",
+                "Livres_Diurno": "Janelas Livres (Diurno)",
+                "Ocupação_Diurna_%": st.column_config.ProgressColumn(
+                    "Ocupação Diurna", min_value=0, max_value=100, format="%.1f%%"
+                ),
+                "Choques_Slot": "Choques (Slots)",
+                "Maior_Turma": "Maior Turma (Vagas)",
+            },
+        )
 
-    st.divider()
-    col_s1, col_s2 = st.columns([2, 1])
-    opcoes_salas = SALAS_PCT + [s for s in df_ocupacao["Espaço / Sala"].tolist() if s not in SALAS_PCT]
-    sala_sel = col_s1.selectbox(
-        "Selecione uma sala ou laboratório para inspecionar a grade semanal:",
-        opcoes_salas,
-        index=0,
-    )
-    info_sala = SALAS_INVENTARIO.get(sala_sel, {"Gestao": "Externa", "Capacidade": 40})
-    df_grade, qtd_ocup, qtd_choq = construir_grade_semanal_sala(df_oferta, sala_sel, unif_secundarias)
+    with st.container(border=True):
+        col_s1, col_s2, col_s3 = st.columns([2.2, 1.3, 1.0])
+        opcoes_salas = SALAS_PCT + [s for s in df_ocupacao["Espaço / Sala"].tolist() if s not in SALAS_PCT]
+        sala_sel = col_s1.selectbox(
+            "Selecione uma sala ou laboratório para inspecionar a grade semanal:",
+            opcoes_salas,
+            index=0,
+        )
+        info_sala = SALAS_INVENTARIO.get(sala_sel, {"Gestao": "Externa", "Capacidade": 40})
+        df_grade, qtd_ocup, qtd_choq = construir_grade_semanal_sala(df_oferta, sala_sel, unif_secundarias)
 
-    if qtd_choq > 0:
-        col_s2.error(f"🔴 **{qtd_choq} slot(s) com choque físico** em {sala_sel} ({info_sala['Capacidade']} lug.)")
+        if qtd_choq > 0:
+            col_s2.error(f"🔴 **{qtd_choq} choque(s)** em {sala_sel} ({info_sala['Capacidade']} lug.)")
+        else:
+            col_s2.success(f"✅ **Zero choques** ({qtd_ocup} slots • {info_sala['Capacidade']} lug.)")
+
+        modo_tabela_grade = col_s3.toggle("Tabela compacta", value=False, key="toggle_tabela_grade_sala")
+
+    if modo_tabela_grade:
+        with st.container(border=True):
+            st.dataframe(estilizar_grade_sala(df_grade), width="stretch", hide_index=True)
     else:
-        col_s2.success(f"✅ Zero choques em {sala_sel} ({qtd_ocup} slots ocupados | {info_sala['Capacidade']} lug.)")
+        st.markdown(renderizar_grade_html_sala(df_grade, sala_sel), unsafe_allow_html=True)
 
-    st.dataframe(estilizar_grade_sala(df_grade), width="stretch", hide_index=True)
-
-    st.divider()
     st.subheader("Ocupação Geral de Salas e Laboratórios (Slots Semanais)")
     fig_salas = grafico_ocupacao_salas(df_ocupacao)
     st.plotly_chart(fig_salas, width="stretch")
@@ -736,58 +768,134 @@ with aba_grade_salas:
 # ABA 6: EXPORTAÇÃO OFICIAL SINCRONIZADA PARA O IEG
 # ------------------------------------------------------------------------------
 with aba_exportar:
-    st.subheader("Exportador Oficial para Entrega ao IEG / SIGAA (.xlsx)")
-    abas_atuais_txt = ", ".join(f"`{a}`" for a in sorted(df_oferta["Aba_Origem"].dropna().unique().tolist()))
-    st.markdown(
-        f"""
-        Gera uma pasta de trabalho Excel estilizada e sincronizada com o estado atual do dashboard (**{semestre_cod}**,
-        incluindo qualquer ajuste feito no **Simulador** ou no **Otimizador OR-Tools**):
-- **Abas executivas:** `Resumo_Malha_Fina_IR`, `Encargo_Docente`, `Auditoria_Docentes_PIT`, `Mapa_Salas_PCT`, `Oferta_Consolidada` e `Log_Otimizacao` (quando aplicável).
-- **Abas oficiais por período/curso ({df_oferta['Aba_Origem'].nunique()} abas):** {abas_atuais_txt} — cada uma já com a **tabela de oferta + grade semanal sincronizada**.
-        """
-    )
-
-    nome_padrao_exp = (
-        "Pacote_Oficial_PCT_IEG_2027_2_Otimizado_v1.xlsx"
-        if semestre_cod == "2027.2"
-        else "Pacote_Oficial_PCT_IEG_2027_1_Otimizado_v6_1.xlsx"
-    )
-    nome_arquivo_exp = st.text_input(
-        "Nome do arquivo para download:",
-        value=nome_padrao_exp,
-        key=f"nome_exp_{semestre_cod}",
-    )
-    if not nome_arquivo_exp.lower().endswith(".xlsx"):
-        nome_arquivo_exp += ".xlsx"
-
+    abas_orig_lista = sorted(df_oferta["Aba_Origem"].dropna().unique().tolist())
+    abas_atuais_txt = ", ".join(f"`{a}`" for a in abas_orig_lista)
+    salas_pct_qtd = int(df_oferta["Sala_Alocada"].isin(SALAS_PCT).sum())
+    salas_ext_qtd = int(df_oferta["Sala_Alocada"].isin(SALAS_EXTERNAS_NSA).sum())
     log_atual = (
         st.session_state["ultimo_resultado_otim"].get("df_log")
         if st.session_state.get("otimizacao_aplicada") and "ultimo_resultado_otim" in st.session_state
         else None
     )
+    total_abas_prev = len(abas_orig_lista) + (6 if log_atual is not None else 5)
 
-    if st.button("📦 Gerar Planilha Oficial do IEG (.xlsx)", type="primary"):
-        with st.spinner("Montando as abas estilizadas e sincronizando grades semanais..."):
-            bytes_xlsx = gerar_excel_oficial_ieg(
-                df_oferta,
-                df_cred,
-                piso_ch=piso_ch,
-                teto_ch=teto_ch,
-                df_log_otim=log_atual,
-                semestre=semestre_cod,
+    col_exp_esq, col_exp_dir = st.columns([1.25, 1.45])
+
+    with col_exp_esq:
+        with st.container(border=True):
+            st.subheader("📋 Prontidão da Entrega")
+            st.caption(f"Estado sincronizado que será gravado no pacote de **{semestre_cod}**.")
+
+            e_k1, e_k2 = st.columns(2)
+            render_kpi(
+                e_k1,
+                "Malha Fina IR",
+                f"{resumo_ir['erros']}E • {resumo_ir['avisos']}A",
+                "Erros impeditivos • Avisos",
+                variante="kpi-green" if resumo_ir["erros"] == 0 else "kpi-red",
             )
-            st.session_state["excel_ieg_pronto"] = bytes_xlsx
-            st.session_state["excel_ieg_nome"] = nome_arquivo_exp
+            render_kpi(
+                e_k2,
+                "Estrutura do Pacote",
+                f"{total_abas_prev} abas",
+                f"{salas_pct_qtd} PC&T • {salas_ext_qtd} NSA ext.",
+            )
 
-    if "excel_ieg_pronto" in st.session_state:
-        st.success("✅ Planilha oficial gerada com sucesso! Clique abaixo para salvar no seu computador.")
-        st.download_button(
-            "⬇️ Baixar Planilha Oficial IEG (.xlsx)",
-            data=st.session_state["excel_ieg_pronto"],
-            file_name=st.session_state.get("excel_ieg_nome", "Oferta_Oficial_PCT_IEG.xlsx"),
-            mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-        )
+            if resumo_ir["erros"] > 0:
+                st.warning(
+                    f"Ainda há **{resumo_ir['erros']} erro(s) impeditivo(s)** na grade atual. "
+                    "Recomenda-se aplicar o **Otimizador** antes de gerar o pacote final do IEG."
+                )
+            else:
+                st.success("✅ Grade com **0 erros impeditivos** — pronta para protocolo no IEG e lançamento no SIGAA.")
 
+            st.markdown(
+                f"""
+                **Conteúdo do arquivo `.xlsx`:**
+                - **Abas executivas:** `Resumo_Malha_Fina_IR`, `Encargo_Docente`, `Auditoria_Docentes_PIT`, `Mapa_Salas_PCT`, `Oferta_Consolidada`{' e `Log_Otimizacao`' if log_atual is not None else ''}.
+                - **Abas por período/curso ({len(abas_orig_lista)}):** {abas_atuais_txt} (tabela de oferta + grade semanal).
+                """
+            )
+
+    with col_exp_dir:
+        with st.container(border=True):
+            st.subheader("📦 Exportador Oficial IEG / SIGAA")
+            st.caption("Gera a planilha estilizada e o resumo sincronizado para anexar ao Ofício do IEG.")
+
+            suf_modo = "Final" if st.session_state.get("otimizacao_aplicada") else "Original"
+            nome_padrao_exp = f"Pacote_Oficial_PCT_IEG_{semestre_cod.replace('.', '_')}_{suf_modo}.xlsx"
+            nome_arquivo_exp = st.text_input(
+                "Nome do arquivo Excel para download:",
+                value=nome_padrao_exp,
+                key=f"nome_exp_{semestre_cod}_{suf_modo}",
+            )
+            if not nome_arquivo_exp.lower().endswith(".xlsx"):
+                nome_arquivo_exp += ".xlsx"
+
+            col_btn1, col_btn2 = st.columns(2)
+            if col_btn1.button("📦 Gerar Planilha Oficial (.xlsx)", type="primary", width="stretch"):
+                with st.spinner("Montando as abas estilizadas e sincronizando grades semanais..."):
+                    bytes_xlsx = gerar_excel_oficial_ieg(
+                        df_oferta,
+                        df_cred,
+                        piso_ch=piso_ch,
+                        teto_ch=teto_ch,
+                        df_log_otim=log_atual,
+                        semestre=semestre_cod,
+                    )
+                    st.session_state["excel_ieg_pronto"] = bytes_xlsx
+                    st.session_state["excel_ieg_nome"] = nome_arquivo_exp
+
+            if "excel_ieg_pronto" in st.session_state:
+                col_btn2.download_button(
+                    "⬇️ Baixar Planilha (.xlsx)",
+                    data=st.session_state["excel_ieg_pronto"],
+                    file_name=st.session_state.get("excel_ieg_nome", nome_padrao_exp),
+                    mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                    width="stretch",
+                )
+                st.success(
+                    f"✅ Arquivo **{st.session_state.get('excel_ieg_nome', nome_padrao_exp)}** "
+                    f"({len(st.session_state['excel_ieg_pronto']) // 1024} KB) pronto para download."
+                )
+
+            st.divider()
+
+            # Resumo sincronizado para Oficio ao IEG (gerado em tempo real da mesma grade)
+            linhas_of = [f"RESUMO PARA OFICIO IEG - SEMESTRE {semestre_cod} ({modo_label})", ""]
+            for reg_cod, reg_tit in [
+                ("IR-12", "LABORATORIOS EXTERNOS (IR-12)"),
+                ("IR-02", "TURMAS UNIFICADAS (IR-02)"),
+                ("IR-10", "CAPACIDADE EXCEDIDA (IR-10)"),
+            ]:
+                sub_reg = (
+                    df_pendencias[df_pendencias["Código_Regra"] == reg_cod]
+                    if not df_pendencias.empty
+                    else df_pendencias
+                )
+                linhas_of.append(f"--- {reg_tit} [{len(sub_reg)}] ---")
+                for _, rp in sub_reg.iterrows():
+                    linhas_of.append(f"  * {rp['Alvo']} :: {rp['Descrição']}")
+                linhas_of.append("")
+
+            df_ext_of = df_oferta[df_oferta["Sala_Alocada"].isin(SALAS_EXTERNAS_NSA)].sort_values(
+                ["Sala_Alocada", "Horário_SIGAA"]
+            )
+            linhas_of.append(f"--- SALAS EXTERNAS NSA (105A-110B) [{len(df_ext_of)} turmas] ---")
+            for _, rext in df_ext_of.iterrows():
+                linhas_of.append(
+                    f"  * {rext['Sala_Alocada']} | {rext['Horário_SIGAA']} | {int(rext['Vagas'])}v | "
+                    f"[{rext['Aba_Origem']}] {rext['Código_SIGAA']} - {rext['Componente_Curricular']} ({rext['Docente_Alocado']})"
+                )
+            txt_oficio = "\n".join(linhas_of).encode("utf-8")
+
+            st.download_button(
+                "📄 Baixar Resumo Sincronizado para Ofício IEG (.txt)",
+                data=txt_oficio,
+                file_name=f"Resumo_Oficio_IEG_{semestre_cod.replace('.', '_')}_{suf_modo}.txt",
+                mime="text/plain",
+                width="stretch",
+            )
 # ------------------------------------------------------------------------------
 # ABA 7: AGENTE IA DA COORDENAÇÃO (LANGCHAIN + GROQ + FALLBACK LOCAL)
 # ------------------------------------------------------------------------------

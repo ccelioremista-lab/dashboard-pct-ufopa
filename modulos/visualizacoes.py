@@ -7,12 +7,13 @@ Responsabilidades:
 2. Gerar gráfico interativo Plotly de Carga Horária Docente com faixas de Piso (120h) e Teto (240h).
 3. Gerar resumo e gráfico interativo de ocupação de espaços (5 salas PC&T + laboratórios),
    considerando lotação somada em turmas unificadas na mesma sala.
-4. Montar e estilizar a grade semanal visual (Segunda a Sexta, Manhã/Tarde/Noite) das 5 salas do PC&T,
-   destacando janelas livres, turmas unificadas e choques físicos.
+4. Montar e estilizar a grade semanal visual (Segunda a Sexta, Manhã/Tarde/Noite) das salas do PC&T,
+   destacando janelas livres, turmas unificadas, excesso de capacidade (IR-10) e choques físicos.
 """
 
 from __future__ import annotations
 
+import html
 import pandas as pd
 import plotly.express as px
 import plotly.graph_objects as go
@@ -23,6 +24,8 @@ from modulos.dados import (
     expandir_horario_sigaa,
     norm,
 )
+
+FONT_STACK = "Inter, -apple-system, BlinkMacSystemFont, sans-serif"
 
 
 def _eh_sem_docente(valor: object) -> bool:
@@ -36,6 +39,26 @@ def _eh_sem_sala(valor: object) -> bool:
 def _primeiro_nome_docente(valor: object) -> str:
     partes = str(valor).strip().split()
     return partes[0] if partes else "Sem docente"
+
+
+def _aplicar_estilo_plotly_base(fig: go.Figure) -> go.Figure:
+    """Aplica tipografia, fundo transparente e hover institucional a qualquer figura Plotly."""
+    fig.update_layout(
+        font=dict(family=FONT_STACK, size=12, color="#0F172A"),
+        plot_bgcolor="rgba(0,0,0,0)",
+        paper_bgcolor="rgba(0,0,0,0)",
+        hoverlabel=dict(
+            bgcolor="#FFFFFF",
+            bordercolor="#CBD5E1",
+            font=dict(family=FONT_STACK, size=12, color="#0F172A"),
+        ),
+        bargap=0.26,
+    )
+    try:
+        fig.update_traces(marker_cornerradius=5)
+    except Exception:
+        pass
+    return fig
 
 
 # ==============================================================================
@@ -81,7 +104,6 @@ def calcular_encargo_docente(
     unif_secundarias = identificar_turmas_unificadas_secundarias(df_oferta)
     docentes_base = df_cred[["Docente", "Vínculo", "Titulação", "Área"]].drop_duplicates("Docente").copy()
 
-    # Inclui eventual docente alocado na planilha que ainda não conste na matriz de credenciamento
     conhecidos = set(docentes_base["Docente"].astype(str).str.strip())
     extras = []
     for doc_of in df_oferta["Docente_Alocado"].dropna().astype(str).str.strip().unique():
@@ -176,22 +198,26 @@ def grafico_encargo_docente(
     if df_plot.empty:
         fig_vazia = go.Figure()
         fig_vazia.update_layout(
-            height=300,
-            annotations=[dict(text="Sem docentes para exibir neste filtro.", showarrow=False, font=dict(size=14))],
-            plot_bgcolor="#FFFFFF",
-            paper_bgcolor="#FFFFFF",
+            height=280,
+            annotations=[
+                dict(
+                    text="Sem docentes para exibir neste filtro.",
+                    showarrow=False,
+                    font=dict(family=FONT_STACK, size=14, color="#64748B"),
+                )
+            ],
         )
-        return fig_vazia
+        return _aplicar_estilo_plotly_base(fig_vazia)
 
     df_plot = df_plot.sort_values(by=["CH_Efetiva", "Docente"], ascending=[True, False])
 
     cor_map = {
-        f"Regular ({piso_ch}h–{teto_ch}h)": "#15803D",
+        f"Regular ({piso_ch}h–{teto_ch}h)": "#16A34A",
         f"No Limite ({teto_ch}h)": "#D97706",
         f"Abaixo do Piso (<{piso_ch}h)": "#F59E0B",
         f"Sobrecarga (>{teto_ch}h)": "#DC2626",
-        "Sem Alocação (0h)": "#B91C1C",
-        "Colaborador Externo": "#2563EB",
+        "Sem Alocação (0h)": "#991B1B",
+        "Colaborador Externo": "#1B365D",
         "Não cadastrado (Planilha)": "#64748B",
     }
 
@@ -203,67 +229,94 @@ def grafico_encargo_docente(
         orientation="h",
         text="CH_Efetiva",
         color_discrete_map=cor_map,
-        hover_data={
-            "Docente": False,
-            "Vínculo": True,
-            "CH_Efetiva": True,
-            "CH_Bruta": True,
-            "CH_Semanal": True,
-            "Turmas_Efetivas": True,
-            "Saldo_Teto": True,
-            "Status_Encargo": True,
-        },
+        custom_data=[
+            "Vínculo",
+            "CH_Bruta",
+            "CH_Semanal",
+            "Turmas_Efetivas",
+            "Saldo_Teto",
+            "Status_Encargo",
+        ],
         labels={
             "CH_Efetiva": "Carga Horária Efetiva na Graduação (h/semestre)",
             "Docente": "",
-            "Status_Encargo": "Situação",
+            "Status_Encargo": "",
         },
     )
 
-    fig.update_traces(texttemplate="%{text}h", textposition="outside", cliponaxis=False)
+    fig.update_traces(
+        texttemplate=" %{text}h",
+        textposition="outside",
+        textfont=dict(size=11, color="#334155"),
+        cliponaxis=False,
+        hovertemplate=(
+            "<b>%{y}</b><br>"
+            "Vínculo: %{customdata[0]}<br>"
+            "CH Efetiva (PIT): <b>%{x}h</b> (%{customdata[2]}h/sem)<br>"
+            "CH Bruta: %{customdata[1]}h • Turmas efetivas: %{customdata[3]}<br>"
+            "Saldo até o teto: %{customdata[4]}h<br>"
+            "Situação: %{customdata[5]}<extra></extra>"
+        ),
+    )
 
     # Faixa sombreada da zona regimental ideal (Piso -> Teto)
     fig.add_vrect(
         x0=piso_ch,
         x1=teto_ch,
-        fillcolor="rgba(21, 128, 61, 0.07)",
+        fillcolor="rgba(22, 163, 74, 0.06)",
         line_width=0,
         layer="below",
     )
     fig.add_vline(
         x=piso_ch,
-        line_dash="dash",
+        line_dash="dot",
         line_color="#D97706",
-        line_width=2,
-        annotation_text=f"Piso ({piso_ch}h)",
+        line_width=1.8,
+        annotation_text=f"Piso {piso_ch}h",
         annotation_position="top",
-        annotation_font_color="#B45309",
+        annotation_font=dict(size=11, color="#B45309"),
     )
     fig.add_vline(
         x=teto_ch,
-        line_dash="dash",
-        line_color="#B91C1C",
-        line_width=2,
-        annotation_text=f"Teto ({teto_ch}h)",
+        line_dash="dot",
+        line_color="#DC2626",
+        line_width=1.8,
+        annotation_text=f"Teto {teto_ch}h",
         annotation_position="top",
-        annotation_font_color="#B91C1C",
+        annotation_font=dict(size=11, color="#B91C1C"),
     )
 
     max_ch = int(df_plot["CH_Efetiva"].max()) if not df_plot.empty else teto_ch
     max_x = max(teto_ch + 45, max_ch + 45)
-    altura = max(440, len(df_plot) * 30 + 125)
+    altura = max(440, len(df_plot) * 32 + 130)
 
     fig.update_layout(
         height=altura,
         xaxis_range=[0, max_x],
-        margin=dict(l=10, r=35, t=65, b=20),
-        legend=dict(orientation="h", yanchor="bottom", y=1.08, xanchor="left", x=0),
-        plot_bgcolor="#FFFFFF",
-        paper_bgcolor="#FFFFFF",
+        margin=dict(l=8, r=42, t=72, b=24),
+        legend=dict(
+            orientation="h",
+            yanchor="bottom",
+            y=1.08,
+            xanchor="left",
+            x=0,
+            title_text="",
+            font=dict(size=11, color="#334155"),
+        ),
     )
-    fig.update_xaxes(showgrid=True, gridcolor="#E2E8F0")
-    fig.update_yaxes(showgrid=False)
-    return fig
+    fig.update_xaxes(
+        showgrid=True,
+        gridcolor="#E2E8F0",
+        zeroline=True,
+        zerolinecolor="#CBD5E1",
+        title_font=dict(size=12, color="#475569"),
+        tickfont=dict(size=11, color="#475569"),
+    )
+    fig.update_yaxes(
+        showgrid=False,
+        tickfont=dict(size=12, color="#0F172A"),
+    )
+    return _aplicar_estilo_plotly_base(fig)
 
 
 def _agrupar_sessoes_fisicas_na_sala(sub: pd.DataFrame) -> list[dict]:
@@ -383,7 +436,7 @@ def grafico_ocupacao_salas(df_ocupacao: pd.DataFrame) -> go.Figure:
         "PC&T (Lab Próprio)": "#0F766E",
         "Externa (CAC / IEG)": "#D97706",
         "Externa (IEG / Computação)": "#DC2626",
-        "Externa (IBEF / IEG)": "#DC2626",
+        "Externa (IBEF / IEG)": "#E11D48",
         "Externa (ICED - Rondon)": "#6366F1",
         "Externa (Outra)": "#64748B",
     }
@@ -396,30 +449,73 @@ def grafico_ocupacao_salas(df_ocupacao: pd.DataFrame) -> go.Figure:
         orientation="h",
         text="Slots_Ocupados",
         color_discrete_map=cor_gestao,
-        hover_data={
-            "Capacidade": True,
-            "Turmas": True,
-            "Livres_Diurno": True,
-            "Ocupação_Diurna_%": True,
-            "Choques_Slot": True,
-            "Maior_Turma": True,
-            "Excede_Cap?": True,
-        },
-        labels={"Slots_Ocupados": "Slots Semanais Ocupados", "Espaço / Sala": ""},
+        custom_data=[
+            "Gestão",
+            "Capacidade",
+            "Turmas",
+            "Livres_Diurno",
+            "Ocupação_Diurna_%",
+            "Maior_Turma",
+            "Choques_Slot",
+            "Excede_Cap?",
+        ],
+        labels={"Slots_Ocupados": "Slots Semanais Ocupados", "Espaço / Sala": "", "Gestão": ""},
     )
 
     max_slots = int(df_p["Slots_Ocupados"].max()) if not df_p.empty else 10
-    fig.update_traces(texttemplate="%{text} slots", textposition="outside", cliponaxis=False)
-    fig.update_layout(
-        height=max(360, len(df_p) * 32 + 95),
-        xaxis_range=[0, max(10, int(max_slots * 1.22) + 2)],
-        margin=dict(l=10, r=45, t=45, b=20),
-        legend=dict(orientation="h", yanchor="bottom", y=1.04, xanchor="left", x=0),
-        plot_bgcolor="#FFFFFF",
-        paper_bgcolor="#FFFFFF",
+    fig.update_traces(
+        texttemplate=" %{text} slots",
+        textposition="outside",
+        textfont=dict(size=11, color="#334155"),
+        cliponaxis=False,
+        hovertemplate=(
+            "<b>%{y}</b><br>"
+            "Gestão: %{customdata[0]}<br>"
+            "Slots ocupados: <b>%{x}</b> (%{customdata[4]:.1f}% diurno • %{customdata[3]} livres)<br>"
+            "Turmas físicas: %{customdata[2]} • Capacidade: %{customdata[1]} lug.<br>"
+            "Maior turma: %{customdata[5]}v (Excede cap.: %{customdata[7]})<br>"
+            "Choques físicos: %{customdata[6]}<extra></extra>"
+        ),
     )
-    fig.update_xaxes(showgrid=True, gridcolor="#E2E8F0")
-    return fig
+
+    if max_slots >= 25:
+        fig.add_vline(
+            x=40,
+            line_dash="dot",
+            line_color="#155E75",
+            line_width=1.6,
+            annotation_text="40 slots padrão (M1–M4 / T1–T4)",
+            annotation_position="top right",
+            annotation_font=dict(size=11, color="#155E75"),
+        )
+
+    fig.update_layout(
+        height=max(370, len(df_p) * 34 + 105),
+        xaxis_range=[0, max(45 if max_slots >= 25 else 12, int(max_slots * 1.24) + 3)],
+        margin=dict(l=8, r=52, t=64, b=24),
+        legend=dict(
+            orientation="h",
+            yanchor="bottom",
+            y=1.06,
+            xanchor="left",
+            x=0,
+            title_text="",
+            font=dict(size=11, color="#334155"),
+        ),
+    )
+    fig.update_xaxes(
+        showgrid=True,
+        gridcolor="#E2E8F0",
+        zeroline=True,
+        zerolinecolor="#CBD5E1",
+        title_font=dict(size=12, color="#475569"),
+        tickfont=dict(size=11, color="#475569"),
+    )
+    fig.update_yaxes(
+        showgrid=False,
+        tickfont=dict(size=12, color="#0F172A"),
+    )
+    return _aplicar_estilo_plotly_base(fig)
 
 
 # ==============================================================================
@@ -432,7 +528,8 @@ def construir_grade_semanal_sala(
 ) -> tuple[pd.DataFrame, int, int]:
     """
     Monta a matriz semanal (Horário x Segunda..Sexta) da sala escolhida,
-    consolidando turmas unificadas na mesma célula e acusando choques físicos reais.
+    consolidando turmas unificadas na mesma célula e acusando excesso de capacidade
+    e choques físicos reais.
     Retorna (df_grade, qtd_slots_ocupados, qtd_choques).
     """
     dias = [("2", "Segunda"), ("3", "Terça"), ("4", "Quarta"), ("5", "Quinta"), ("6", "Sexta")]
@@ -454,9 +551,10 @@ def construir_grade_semanal_sala(
     ]
 
     sala_alvo = str(sala_nome).strip()
+    cap_sala = int(SALAS_INVENTARIO.get(sala_alvo, {}).get("Capacidade", 0))
+    eh_lab = sala_alvo in LAB_ROOMS
     sub = df_oferta[df_oferta["Sala_Alocada"].astype(str).str.strip() == sala_alvo]
 
-    # Agrupa entradas por slot e por identidade física (docente + família quando unificável)
     slot_grupos: dict[str, dict[tuple, list[pd.Series]]] = {}
     for idx, r in sub.iterrows():
         doc = str(r["Docente_Alocado"]).strip()
@@ -472,13 +570,23 @@ def construir_grade_semanal_sala(
             rows_ord = sorted(rows_grp, key=lambda x: -int(x["CH_Total"]))
             r0 = rows_ord[0]
             primeiro_nome = _primeiro_nome_docente(r0["Docente_Alocado"])
+            vagas_tot = sum(int(x["Vagas"]) for x in rows_ord)
+            excede = (not eh_lab) and cap_sala > 0 and vagas_tot > cap_sala
+
             if len(rows_ord) == 1:
-                rotulos_sl.append(f"[{r0['Aba_Origem']}] {r0['Componente_Curricular']} ({primeiro_nome})")
+                if excede:
+                    rotulos_sl.append(
+                        f"⚡ [{r0['Aba_Origem']}] {r0['Componente_Curricular']} ({primeiro_nome} • {vagas_tot}v/{cap_sala})"
+                    )
+                else:
+                    rotulos_sl.append(
+                        f"[{r0['Aba_Origem']}] {r0['Componente_Curricular']} ({primeiro_nome} • {vagas_tot}v)"
+                    )
             else:
                 abas = " + ".join(dict.fromkeys(str(x["Aba_Origem"]) for x in rows_ord))
-                vagas_tot = sum(int(x["Vagas"]) for x in rows_ord)
+                suf_v = f"{vagas_tot}v/{cap_sala}" if excede else f"{vagas_tot}v"
                 rotulos_sl.append(
-                    f"🔗 [{abas}] {r0['Componente_Curricular']} ({primeiro_nome} • {vagas_tot}v)"
+                    f"🔗 [{abas}] {r0['Componente_Curricular']} ({primeiro_nome} • {suf_v})"
                 )
         slot_entries[sl] = rotulos_sl
 
@@ -516,13 +624,91 @@ def estilizar_grade_sala(df_grade: pd.DataFrame):
         if texto == "— Livre —":
             return "background-color: #F8FAFC; color: #94A3B8; font-style: italic;"
         if texto.startswith("⚠️ CHOQUE"):
-            return "background-color: #FEE2E2; color: #991B1B; font-weight: 700;"
+            return "background-color: #FEF2F2; color: #991B1B; font-weight: 700;"
+        if texto.startswith("⚡"):
+            return "background-color: #FFFBEB; color: #92400E; font-weight: 600;"
         if texto.startswith("🔗"):
-            return "background-color: #DBEAFE; color: #1E40AF; font-weight: 600;"
-        return "background-color: #DCFCE7; color: #14532D; font-weight: 600;"
+            return "background-color: #EFF6FF; color: #1E40AF; font-weight: 600;"
+        return "background-color: #ECFDF5; color: #065F46; font-weight: 600;"
+
+    def _cor_horario(_val):
+        return "background-color: #F1F5F9; color: #1E293B; font-weight: 700;"
 
     colunas_dias = [c for c in df_grade.columns if c != "Horário"]
     styler = df_grade.style
     if hasattr(styler, "map"):
-        return styler.map(_cor_celula, subset=colunas_dias)
-    return styler.applymap(_cor_celula, subset=colunas_dias)
+        styler = styler.map(_cor_celula, subset=colunas_dias)
+        if "Horário" in df_grade.columns:
+            styler = styler.map(_cor_horario, subset=["Horário"])
+        return styler
+    styler = styler.applymap(_cor_celula, subset=colunas_dias)
+    if "Horário" in df_grade.columns:
+        styler = styler.applymap(_cor_horario, subset=["Horário"])
+    return styler
+
+
+def renderizar_grade_html_sala(df_grade: pd.DataFrame, sala_nome: str) -> str:
+    """
+    Gera um calendário semanal HTML responsivo (sem truncamento de texto) com legenda
+    semântica e separação visual entre os turnos Manhã, Tarde e Noite.
+    """
+    colunas_dias = [c for c in df_grade.columns if c != "Horário"]
+    cap = int(SALAS_INVENTARIO.get(str(sala_nome).strip(), {}).get("Capacidade", 0))
+    cap_txt = f"{cap} lugares" if cap > 0 else "Laboratório"
+
+    cab = "".join(f"<th>{html.escape(c)}</th>" for c in colunas_dias)
+    linhas_html = []
+    turno_anterior = ""
+
+    for _, row in df_grade.iterrows():
+        hor_txt = str(row["Horário"])
+        turno_atual = hor_txt.split()[0] if hor_txt else ""
+        if turno_atual and turno_atual != turno_anterior:
+            linhas_html.append(
+                f'<tr class="grade-turno-row"><td colspan="{len(colunas_dias) + 1}">Turno: {html.escape(turno_atual)}</td></tr>'
+            )
+            turno_anterior = turno_atual
+
+        celulas = [f'<td class="grade-hor-col">{html.escape(hor_txt)}</td>']
+        for d in colunas_dias:
+            txt = str(row[d])
+            esc = html.escape(txt)
+            if txt == "— Livre —":
+                celulas.append('<td class="grade-cell"><span class="slot-free">Livre</span></td>')
+            elif txt.startswith("⚠️ CHOQUE"):
+                celulas.append(f'<td class="grade-cell"><div class="slot-chip slot-err">{esc}</div></td>')
+            elif txt.startswith("⚡"):
+                celulas.append(f'<td class="grade-cell"><div class="slot-chip slot-warn">{esc}</div></td>')
+            elif txt.startswith("🔗"):
+                celulas.append(f'<td class="grade-cell"><div class="slot-chip slot-unif">{esc}</div></td>')
+            else:
+                celulas.append(f'<td class="grade-cell"><div class="slot-chip slot-ok">{esc}</div></td>')
+        linhas_html.append("<tr>" + "".join(celulas) + "</tr>")
+
+    return f"""
+    <div class="grade-card">
+        <div class="grade-topbar">
+            <div class="grade-room-badge">{html.escape(str(sala_nome))} • {html.escape(cap_txt)}</div>
+            <div class="grade-legend">
+                <span class="leg-item"><span class="leg-dot dot-ok"></span>Regular</span>
+                <span class="leg-item"><span class="leg-dot dot-warn"></span>Acima da capacidade (IR-10)</span>
+                <span class="leg-item"><span class="leg-dot dot-unif"></span>Unificada (IR-02)</span>
+                <span class="leg-item"><span class="leg-dot dot-err"></span>Choque</span>
+                <span class="leg-item"><span class="leg-dot dot-free"></span>Livre</span>
+            </div>
+        </div>
+        <div class="grade-scroll">
+            <table class="grade-table">
+                <thead>
+                    <tr>
+                        <th style="width: 145px;">Horário</th>
+                        {cab}
+                    </tr>
+                </thead>
+                <tbody>
+                    {"".join(linhas_html)}
+                </tbody>
+            </table>
+        </div>
+    </div>
+    """
