@@ -1,4 +1,6 @@
+import base64
 import html
+from pathlib import Path
 import streamlit as st
 
 
@@ -445,19 +447,159 @@ def injetar_css_institucional() -> None:
             .slot-warn { background: #FFFBEB; color: #92400E; border-left-color: #D97706; }
             .slot-unif { background: #EFF6FF; color: #1E3A8A; border-left-color: #2563EB; }
             .slot-err  { background: #FEF2F2; color: #991B1B; border-left-color: #DC2626; font-weight: 700; }
+
+            /* Logotipo institucional circular (Banner, Sidebar e Login) */
+            .hero-left {
+                display: flex;
+                align-items: center;
+                gap: 16px;
+            }
+            .hero-logo-wrap {
+                width: 68px;
+                height: 68px;
+                border-radius: 50%;
+                background: #FFFFFF;
+                border: 2px solid rgba(255, 255, 255, 0.92);
+                padding: 3px;
+                overflow: hidden;
+                display: flex;
+                align-items: center;
+                justify-content: center;
+                flex-shrink: 0;
+                box-shadow: 0 4px 14px rgba(0, 0, 0, 0.22);
+            }
+            .hero-logo-wrap img {
+                width: 100%;
+                height: 100%;
+                object-fit: contain;
+                border-radius: 50%;
+                display: block;
+            }
+            .sidebar-brand-row {
+                display: flex;
+                align-items: center;
+                gap: 11px;
+            }
+            .sidebar-logo-wrap {
+                width: 46px;
+                height: 46px;
+                border-radius: 50%;
+                background: #FFFFFF;
+                border: 2px solid rgba(255, 255, 255, 0.90);
+                padding: 2px;
+                overflow: hidden;
+                display: flex;
+                align-items: center;
+                justify-content: center;
+                flex-shrink: 0;
+                box-shadow: 0 2px 8px rgba(0, 0, 0, 0.20);
+            }
+            .sidebar-logo-wrap img {
+                width: 100%;
+                height: 100%;
+                object-fit: contain;
+                border-radius: 50%;
+                display: block;
+            }
+            .login-logo-wrap {
+                width: 78px;
+                height: 78px;
+                border-radius: 50%;
+                background: #FFFFFF;
+                border: 2px solid rgba(255, 255, 255, 0.95);
+                padding: 4px;
+                overflow: hidden;
+                margin: 0 auto 10px auto;
+                display: flex;
+                align-items: center;
+                justify-content: center;
+                box-shadow: 0 4px 14px rgba(0, 0, 0, 0.18);
+            }
+            .login-logo-wrap img {
+                width: 100%;
+                height: 100%;
+                object-fit: contain;
+                border-radius: 50%;
+                display: block;
+            }
         </style>
         """,
         unsafe_allow_html=True,
     )
 
 
+
+@st.cache_data(show_spinner=False)
+def _ler_logo_data_uri(caminho_str: str, mtime: float) -> str:
+    ext = Path(caminho_str).suffix.lower()
+    mime_map = {
+        ".png": "image/png",
+        ".jpg": "image/jpeg",
+        ".jpeg": "image/jpeg",
+        ".webp": "image/webp",
+        ".svg": "image/svg+xml",
+    }
+    mime = mime_map.get(ext, "image/png")
+    b64 = base64.b64encode(Path(caminho_str).read_bytes()).decode("ascii")
+    return f"data:{mime};base64,{b64}"
+
+
+def obter_logo_data_uri() -> str:
+    """Procura automaticamente o logotipo em assets/ (logo.png, logo.svg, etc.)."""
+    pasta = Path(__file__).resolve().parent.parent / "assets"
+    if not pasta.exists():
+        return ""
+    prioritarios = [
+        "logo.png", "logo_ieg.png", "logo_pct.png", "logo_ufopa.png",
+        "logo.svg", "logo.webp", "logo.jpg", "logo.jpeg",
+    ]
+    for nome in prioritarios:
+        arq = pasta / nome
+        if arq.is_file():
+            return _ler_logo_data_uri(str(arq), arq.stat().st_mtime)
+    for arq in sorted(pasta.iterdir()):
+        if arq.is_file() and arq.suffix.lower() in {".png", ".svg", ".webp", ".jpg", ".jpeg"}:
+            return _ler_logo_data_uri(str(arq), arq.stat().st_mtime)
+    return ""
+
+
 def render_sidebar_brand() -> None:
+    logo_uri = obter_logo_data_uri()
+    logo_html = (
+        f'<div class="sidebar-logo-wrap"><img src="{logo_uri}" alt="Logo IEG/PC&amp;T"></div>'
+        if logo_uri
+        else ""
+    )
     st.markdown(
-        """
+        f"""
         <div class="sidebar-brand">
-            <div class="sidebar-brand-kicker">IEG • UFOPA</div>
-            <div class="sidebar-brand-title">Coordenação PC&amp;T</div>
-            <div class="sidebar-brand-sub">Oferta, PIT &amp; Otimização CP-SAT</div>
+            <div class="sidebar-brand-row">
+                {logo_html}
+                <div>
+                    <div class="sidebar-brand-kicker">IEG • UFOPA</div>
+                    <div class="sidebar-brand-title">Coordenação PC&amp;T</div>
+                    <div class="sidebar-brand-sub">Oferta, PIT &amp; Otimização CP-SAT</div>
+                </div>
+            </div>
+        </div>
+        """,
+        unsafe_allow_html=True,
+    )
+
+
+def render_login_hero() -> None:
+    logo_uri = obter_logo_data_uri()
+    logo_html = (
+        f'<div class="login-logo-wrap"><img src="{logo_uri}" alt="Logo IEG/PC&amp;T"></div>'
+        if logo_uri
+        else ""
+    )
+    st.markdown(
+        f"""
+        <div class="login-hero">
+            {logo_html}
+            <div class="login-hero-title">Acesso Restrito — PC&amp;T / UFOPA</div>
+            <div class="login-hero-sub">Gestão de Oferta Semestral, Encargo Docente (PIT) e Otimização de Salas</div>
         </div>
         """,
         unsafe_allow_html=True,
@@ -484,15 +626,24 @@ def render_hero_header(
         status_txt = "Grade 100% Limpa"
 
     modo_cls = "hero-pill hero-pill-ok" if modo_otimizado else "hero-pill"
+    logo_uri = obter_logo_data_uri()
+    logo_html = (
+        f'<div class="hero-logo-wrap"><img src="{logo_uri}" alt="Logo IEG/PC&amp;T"></div>'
+        if logo_uri
+        else ""
+    )
 
     st.markdown(
         f"""
         <div class="hero-banner">
-            <div>
-                <div class="hero-kicker">Instituto de Engenharia e Geociências • UFOPA</div>
-                <div class="hero-title">Dashboard de Oferta e Credenciamento — PC&amp;T</div>
-                <div class="hero-sub">
-                    Matrizes SIGAA • Malha Fina IR • Otimizador OR-Tools Determinístico • Auditoria PIT • Faixa {piso_ch}h–{teto_ch}h
+            <div class="hero-left">
+                {logo_html}
+                <div>
+                    <div class="hero-kicker">Instituto de Engenharia e Geociências • UFOPA</div>
+                    <div class="hero-title">Dashboard de Oferta e Credenciamento — PC&amp;T</div>
+                    <div class="hero-sub">
+                        Matrizes SIGAA • Malha Fina IR • Otimizador OR-Tools Determinístico • Auditoria PIT • Faixa {piso_ch}h–{teto_ch}h
+                    </div>
                 </div>
             </div>
             <div class="hero-pills">

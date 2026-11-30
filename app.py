@@ -41,7 +41,7 @@ from modulos.visualizacoes import (
 # ==============================================================================
 st.set_page_config(
     page_title="PC&T / UFOPA — Gestão de Ofertas & Otimização",
-    page_icon="🎓",
+    page_icon="assets/logo.png" if os.path.exists("assets/logo.png") else "🎓",
     layout="wide",
     initial_sidebar_state="expanded",
 )
@@ -50,6 +50,7 @@ from modulos.estilo import (
     injetar_css_institucional,
     render_hero_header,
     render_kpi,
+    render_login_hero,
     render_sidebar_brand,
     render_sidebar_file_badge,
 )
@@ -83,15 +84,7 @@ def _verificar_acesso_opcional():
     _, col_centro, _ = st.columns([1, 1.35, 1])
     with col_centro:
         with st.container(border=True):
-            st.markdown(
-                """
-                <div class="login-hero">
-                    <div class="login-hero-title">Acesso Restrito — PC&amp;T / UFOPA</div>
-                    <div class="login-hero-sub">Gestão de Oferta Semestral, Encargo Docente (PIT) e Otimização de Salas</div>
-                </div>
-                """,
-                unsafe_allow_html=True,
-            )
+            render_login_hero()
             with st.form("form_login_pct", clear_on_submit=False):
                 senha_digitada = st.text_input("Senha institucional de acesso", type="password")
                 entrar = st.form_submit_button("Entrar no Dashboard", type="primary", width="stretch")
