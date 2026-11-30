@@ -813,44 +813,107 @@ with aba_exportar:
     with col_exp_dir:
         with st.container(border=True):
             st.subheader("📦 Exportador Oficial IEG / SIGAA")
-            st.caption("Gera a planilha estilizada e o resumo sincronizado para anexar ao Ofício do IEG.")
-
-            suf_modo = "Final" if st.session_state.get("otimizacao_aplicada") else "Original"
-            nome_padrao_exp = f"Pacote_Oficial_PCT_IEG_{semestre_cod.replace('.', '_')}_{suf_modo}.xlsx"
-            nome_arquivo_exp = st.text_input(
-                "Nome do arquivo Excel para download:",
-                value=nome_padrao_exp,
-                key=f"nome_exp_{semestre_cod}_{suf_modo}",
+            st.caption(
+                "Gere separadamente a **planilha não otimizada** (original, sem ajustes de erros) "
+                "e a **planilha otimizada** (com resolução automática de conflitos)."
             )
-            if not nome_arquivo_exp.lower().endswith(".xlsx"):
-                nome_arquivo_exp += ".xlsx"
 
-            col_btn1, col_btn2 = st.columns(2)
-            if col_btn1.button("📦 Gerar Planilha Oficial (.xlsx)", type="primary", width="stretch"):
-                with st.spinner("Montando as abas estilizadas e sincronizando grades semanais..."):
-                    bytes_xlsx = gerar_excel_oficial_ieg(
-                        df_oferta,
-                        df_cred,
-                        piso_ch=piso_ch,
-                        teto_ch=teto_ch,
-                        df_log_otim=log_atual,
-                        semestre=semestre_cod,
+            chave_exp_atual = str(st.session_state.get("chave_fonte_ativa", semestre_cod))
+            sem_slug = semestre_cod.replace(".", "_")
+            col_out_orig, col_out_otim = st.columns(2)
+
+            with col_out_orig:
+                st.markdown("**1️⃣ Planilha Não Otimizada**")
+                st.caption("Mantém a base original intacta, preservando todos os apontamentos sem ajuste.")
+                nome_nao_otim = f"Pacote_IEG_{sem_slug}_Nao_Otimizada.xlsx"
+                if st.button("📄 Gerar Não Otimizada", key=f"btn_gerar_orig_{sem_slug}", width="stretch"):
+                    with st.spinner("Gerando planilha original sem ajustes..."):
+                        df_of_orig, df_cr_orig, _ = carregar_base(
+                            arquivo_upload=arquivo_upload, semestre=semestre_cod
+                        )
+                        bytes_orig = gerar_excel_oficial_ieg(
+                            df_of_orig,
+                            df_cr_orig,
+                            piso_ch=piso_ch,
+                            teto_ch=teto_ch,
+                            df_log_otim=None,
+                            semestre=semestre_cod,
+                        )
+                        st.session_state["excel_ieg_nao_otim_bytes"] = bytes_orig
+                        st.session_state["excel_ieg_nao_otim_chave"] = chave_exp_atual
+
+                if (
+                    "excel_ieg_nao_otim_bytes" in st.session_state
+                    and st.session_state.get("excel_ieg_nao_otim_chave") == chave_exp_atual
+                ):
+                    bytes_o = st.session_state["excel_ieg_nao_otim_bytes"]
+                    st.download_button(
+                        "⬇️ Baixar Não Otimizada (.xlsx)",
+                        data=bytes_o,
+                        file_name=nome_nao_otim,
+                        mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                        key=f"dl_orig_{sem_slug}",
+                        width="stretch",
                     )
-                    st.session_state["excel_ieg_pronto"] = bytes_xlsx
-                    st.session_state["excel_ieg_nome"] = nome_arquivo_exp
+                    st.caption(f"✅ `{nome_nao_otim}` ({len(bytes_o) // 1024} KB)")
 
-            if "excel_ieg_pronto" in st.session_state:
-                col_btn2.download_button(
-                    "⬇️ Baixar Planilha (.xlsx)",
-                    data=st.session_state["excel_ieg_pronto"],
-                    file_name=st.session_state.get("excel_ieg_nome", nome_padrao_exp),
-                    mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-                    width="stretch",
-                )
-                st.success(
-                    f"✅ Arquivo **{st.session_state.get('excel_ieg_nome', nome_padrao_exp)}** "
-                    f"({len(st.session_state['excel_ieg_pronto']) // 1024} KB) pronto para download."
-                )
+            with col_out_otim:
+                st.markdown("**2️⃣ Planilha Otimizada**")
+                st.caption("Aplica a otimização do painel para eliminar choques e inclui `Log_Otimizacao`.")
+                nome_otim = f"Pacote_IEG_{sem_slug}_Otimizada.xlsx"
+                if st.button("🤖 Gerar Otimizada", type="primary", key=f"btn_gerar_otim_{sem_slug}", width="stretch"):
+                    with st.spinner("Otimizando grade e montando planilha final..."):
+                        if st.session_state.get("otimizacao_aplicada"):
+                            df_para_otim = df_oferta
+                            log_para_otim = log_atual
+                        else:
+                            res_cache = st.session_state.get("ultimo_resultado_otim")
+                            if res_cache and res_cache.get("sucesso"):
+                                res_exp = res_cache
+                            else:
+                                res_exp = otimizar_oferta_ortools(
+                                    df_oferta,
+                                    df_cred,
+                                    piso_ch=piso_ch,
+                                    teto_ch=teto_ch,
+                                )
+                                st.session_state["ultimo_resultado_otim"] = res_exp
+                            if res_exp.get("sucesso"):
+                                df_para_otim = res_exp["df_otimizado"]
+                                log_para_otim = res_exp.get("df_log")
+                            else:
+                                st.warning(
+                                    f"Solver retornou '{res_exp.get('status_solver')}'; "
+                                    "exportando com o estado atual da grade."
+                                )
+                                df_para_otim = df_oferta
+                                log_para_otim = log_atual
+
+                        bytes_otim = gerar_excel_oficial_ieg(
+                            df_para_otim,
+                            df_cred,
+                            piso_ch=piso_ch,
+                            teto_ch=teto_ch,
+                            df_log_otim=log_para_otim,
+                            semestre=semestre_cod,
+                        )
+                        st.session_state["excel_ieg_otim_bytes"] = bytes_otim
+                        st.session_state["excel_ieg_otim_chave"] = chave_exp_atual
+
+                if (
+                    "excel_ieg_otim_bytes" in st.session_state
+                    and st.session_state.get("excel_ieg_otim_chave") == chave_exp_atual
+                ):
+                    bytes_f = st.session_state["excel_ieg_otim_bytes"]
+                    st.download_button(
+                        "⬇️ Baixar Otimizada (.xlsx)",
+                        data=bytes_f,
+                        file_name=nome_otim,
+                        mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                        key=f"dl_otim_{sem_slug}",
+                        width="stretch",
+                    )
+                    st.caption(f"✅ `{nome_otim}` ({len(bytes_f) // 1024} KB)")
 
             st.divider()
 
