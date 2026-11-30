@@ -991,13 +991,218 @@ def enriquecer_oferta(df_of: pd.DataFrame) -> pd.DataFrame:
     return df.reset_index(drop=True)
 
 
+def _ler_formulario_ieg_abas(xls: pd.ExcelFile) -> pd.DataFrame:
+    """Lê o Formulário Oficial do IEG/UFOPA (abas 1º BI, 1º MEC, 3º BI, etc.) e converte para o padrão do dashboard."""
+    from difflib import SequenceMatcher
+    import unicodedata
+
+    def _n(v: Any) -> str:
+        if v is None or (isinstance(v, float) and pd.isna(v)):
+            return ""
+        return re.sub(r"\s+", " ", str(v)).strip()
+
+    def _nk(v: Any) -> str:
+        s = _n(v).lower()
+        s = "".join(c for c in unicodedata.normalize("NFKD", s) if not unicodedata.combining(c))
+        s = re.sub(r"\blaboratorio\b", "lab", s)
+        s = re.sub(r"[^a-z0-9]+", " ", s).strip()
+        return s
+
+    def _sigla(s: str) -> str:
+        stop = {"de", "da", "do", "dos", "das", "e", "em", "a", "o", "para", "no", "na"}
+        return "".join(w[0] for w in _nk(s).split() if w and w not in stop)
+
+    def _format_sigaa(slots: set[tuple[int, str, int]]) -> str:
+        by_ds: dict[tuple[int, str], set[int]] = {}
+        for d, sh, sl in slots:
+            by_ds.setdefault((d, sh), set()).add(sl)
+        by_sh: dict[tuple[str, tuple[int, ...]], list[int]] = {}
+        for (d, sh), sls in by_ds.items():
+            by_sh.setdefault((sh, tuple(sorted(sls))), []).append(d)
+        ordem = {"M": 0, "T": 1, "N": 2}
+        partes = []
+        for (sh, sls), dias in sorted(by_sh.items(), key=lambda x: (min(x[1]), ordem[x[0][0]], x[0][1])):
+            partes.append(f"{''.join(str(d) for d in sorted(dias))}{sh}{''.join(str(s) for s in sls)}")
+        return " ".join(partes)
+
+    def _score(disc_name: str, grid_name: str) -> float:
+        dk = re.sub(r"\bturma\s*\d+\b", "", _nk(disc_name)).strip()
+        gk = re.sub(r"\bturma\s*\d+\b", "", _nk(grid_name)).strip()
+        is_lab_d = dk.startswith("lab ") or " lab " in f" {dk} "
+        is_lab_g = gk.startswith("lab ") or " lab " in f" {gk} "
+        if is_lab_d != is_lab_g:
+            return 0.0
+        if dk == gk:
+            return 1.0
+        if len(gk) >= 2 and gk.isalpha() and gk == _sigla(disc_name):
+            return 0.95
+        stop = {"de", "da", "do", "dos", "das", "e", "em", "a", "o", "para", "no", "na"}
+        dw = [w for w in dk.split() if w not in stop]
+        gw = [w for w in gk.split() if w not in stop]
+        rom_d = [w for w in dw if w in {"i", "ii", "iii", "iv", "v"}]
+        rom_g = [w for w in gw if w in {"i", "ii", "iii", "iv", "v"}]
+        if rom_d and rom_g and rom_d != rom_g:
+            return 0.3
+        if gw and dw:
+            hits, used = 0, set()
+            for g in gw:
+                for i, d in enumerate(dw):
+                    if i in used:
+                        continue
+                    if d == g or (len(g) >= 3 and d.startswith(g)) or (len(d) >= 3 and g.startswith(d)):
+                        used.add(i)
+                        hits += 1
+                        break
+            if hits == len(gw) and hits >= 2:
+                return 0.92
+            if len(gw) == 2 and dw[0].startswith(gw[0]) and len(gw[1]) >= 2:
+                if gw[1] == "".join(w[0] for w in dw[1:]):
+                    return 0.93
+        return SequenceMatcher(None, dk, gk).ratio()
+
+    day_map = {"segunda": 2, "terca": 3, "quarta": 4, "quinta": 5, "sexta": 6, "sabado": 7}
+    curso_map = {
+        "BI": "Bacharelado Interdisciplinar em Ciência e Tecnologia",
+        "MEC": "Engenharia Mecânica",
+        "EF": "Engenharia Física",
+    }
+
+    registros = []
+    for aba in xls.sheet_names:
+        raw = pd.read_excel(xls, sheet_name=aba, header=None)
+        rows = raw.values.tolist()
+
+        m_aba = re.match(r"\s*(\d+\s*[º°]?)\s*([A-Za-z]+)", str(aba))
+        periodo_str = f"{re.sub(r'[^0-9]', '', m_aba.group(1))}º" if m_aba else ""
+        sigla_curso = m_aba.group(2).upper() if m_aba else ""
+        curso_nome = curso_map.get(sigla_curso, str(aba))
+
+        grid_entries: dict[str, set[tuple[int, str, int]]] = {}
+        cur_shift = None
+        day_cols: dict[int, int] = {}
+        hdr_idx = None
+
+        for idx, vals in enumerate(rows):
+            v0 = _nk(vals[0]) if vals else ""
+            if "codigo da disciplina" in v0:
+                hdr_idx = idx
+                break
+            if v0.startswith("manha"):
+                cur_shift = "M"
+                day_cols = {c: dn for c, val in enumerate(vals) for dk, dn in day_map.items() if _nk(val).startswith(dk)}
+                continue
+            if v0.startswith("tarde"):
+                cur_shift = "T"
+                day_cols = {c: dn for c, val in enumerate(vals) for dk, dn in day_map.items() if _nk(val).startswith(dk)}
+                continue
+            if v0.startswith("noite"):
+                cur_shift = "N"
+                day_cols = {c: dn for c, val in enumerate(vals) for dk, dn in day_map.items() if _nk(val).startswith(dk)}
+                continue
+            if cur_shift and day_cols:
+                m_slot = re.match(r"^(\d+)", v0)
+                if m_slot:
+                    slot_num = int(m_slot.group(1))
+                    for c, dnum in day_cols.items():
+                        if c < len(vals):
+                            cell_val = _n(vals[c])
+                            if cell_val:
+                                grid_entries.setdefault(cell_val, set()).add((dnum, cur_shift, slot_num))
+
+        if hdr_idx is None:
+            continue
+
+        merged_grid: dict[str, set[tuple[int, str, int]]] = {}
+        for gk, sls in grid_entries.items():
+            alvo = None
+            for ek in merged_grid:
+                if SequenceMatcher(None, _nk(gk), _nk(ek)).ratio() >= 0.90 and not (
+                    re.search(r"turma\s*\d+", _nk(gk)) or re.search(r"turma\s*\d+", _nk(ek))
+                ):
+                    alvo = ek
+                    break
+            if alvo is not None:
+                merged_grid[alvo] |= sls
+            else:
+                merged_grid[gk] = set(sls)
+
+        hdr = rows[hdr_idx]
+        col_map: dict[str, int] = {}
+        for c, val in enumerate(hdr):
+            vk = _nk(val)
+            if "codigo da disciplina" in vk: col_map["codigo"] = c
+            elif "nomenclatura" in vk: col_map["disciplina"] = c
+            elif vk == "carga horaria": col_map["ch"] = c
+            elif "vagas" in vk: col_map["vagas"] = c
+            elif "local" in vk or "sala" in vk: col_map["sala"] = c
+            elif "turma" in vk: col_map["turma"] = c
+            elif "docente" in vk and "carga" not in vk: col_map["docente"] = c
+
+        used_gks: set[str] = set()
+        for vals in rows[hdr_idx + 1:]:
+            v0 = _n(vals[0]) if vals else ""
+            if v0.lower().startswith(("obs", "complemento", "componente")):
+                break
+            disc = _n(vals[col_map["disciplina"]]) if "disciplina" in col_map and col_map["disciplina"] < len(vals) else ""
+            if not disc:
+                continue
+
+            cands = sorted(
+                ((_score(disc, gk), gk) for gk in merged_grid if gk not in used_gks and _score(disc, gk) >= 0.72),
+                key=lambda x: (-x[0], x[1]),
+            )
+            horario = ""
+            if cands:
+                _, best_gk = cands[0]
+                used_gks.add(best_gk)
+                horario = _format_sigaa(merged_grid[best_gk])
+
+            ch_val = vals[col_map["ch"]] if "ch" in col_map and col_map["ch"] < len(vals) else 60
+            vg_val = vals[col_map["vagas"]] if "vagas" in col_map and col_map["vagas"] < len(vals) else 40
+            try:
+                ch_num = int(float(ch_val)) if pd.notna(ch_val) and str(ch_val).strip() else 60
+            except Exception:
+                ch_num = 60
+            try:
+                vg_num = int(float(vg_val)) if pd.notna(vg_val) and str(vg_val).strip() else 40
+            except Exception:
+                vg_num = 40
+
+            registros.append({
+                "Aba_Origem": str(aba),
+                "Curso": curso_nome,
+                "Período": periodo_str,
+                "Código_SIGAA": _n(vals[col_map["codigo"]]) if "codigo" in col_map and col_map["codigo"] < len(vals) else "",
+                "Componente_Curricular": disc,
+                "CH_Total": ch_num,
+                "Vagas": vg_num,
+                "Turma": _n(vals[col_map["turma"]]) if "turma" in col_map and col_map["turma"] < len(vals) else "01",
+                "Sala_Alocada": _n(vals[col_map["sala"]]) if "sala" in col_map and col_map["sala"] < len(vals) else "A definir",
+                "Horário_SIGAA": horario,
+                "Docente_Alocado": _n(vals[col_map["docente"]]) if "docente" in col_map and col_map["docente"] < len(vals) else "A definir",
+                "Matriz_SIGAA": "",
+                "Natureza_SIGAA": "",
+                "CH_Oficial_SIGAA": ch_num,
+                "Observação_SIGAA": "Importado do Formulário Oficial IEG",
+            })
+
+    return pd.DataFrame(registros)
+
+
 def carregar_dados_planilha(fonte_excel: Any) -> tuple[pd.DataFrame, pd.DataFrame]:
-    """Lê a planilha consolidada (.xlsx) e aplica limpeza + filtro do quadro ativo."""
+    """Lê a planilha consolidada (.xlsx) ou o Formulário Oficial IEG (10 abas) e aplica limpeza."""
     xls = pd.ExcelFile(fonte_excel)
 
-    aba_oferta = next((s for s in xls.sheet_names if "oferta" in norm(s)), xls.sheet_names[0])
-    skip_of = _detectar_linha_cabecalho(xls, aba_oferta, "Código_SIGAA")
-    df_of_raw = pd.read_excel(xls, sheet_name=aba_oferta, skiprows=skip_of)
+    aba_oferta = next((s for s in xls.sheet_names if "oferta" in norm(s)), None)
+    if aba_oferta is not None:
+        skip_of = _detectar_linha_cabecalho(xls, aba_oferta, "Código_SIGAA")
+        df_of_raw = pd.read_excel(xls, sheet_name=aba_oferta, skiprows=skip_of)
+    else:
+        df_of_raw = _ler_formulario_ieg_abas(xls)
+        if df_of_raw.empty or "Código_SIGAA" not in df_of_raw.columns:
+            skip_of = _detectar_linha_cabecalho(xls, xls.sheet_names[0], "Código_SIGAA")
+            df_of_raw = pd.read_excel(xls, sheet_name=xls.sheet_names[0], skiprows=skip_of)
+
     df_of = enriquecer_oferta(df_of_raw)
 
     aba_cred = next((s for s in xls.sheet_names if "credenciamento" in norm(s)), None)
